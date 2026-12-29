@@ -59,7 +59,7 @@ function prepare(c,store,e){
   check(config.enabled && config.ready,403)
   check(c.status==='approved_offline' && c.approved===true && c.simulated===false && c.provider==='sarvam' && !c.real,409)
   const p=current(c,store)
-  check(p.consent && phone(p.number) && p.name===c.contact && p.level===c.level,403)
+  check(p.consent && phone(p.number) && p.name===c.contact,403)
   check(!(config.self||c.selfTest) || p.number===e.SELF_TEST_PHONE_NUMBER,403)
   check(integer(c.duration)&&c.duration<=config.duration && c.estimate<=c.cap,422)
   const language=languageFor(c)
@@ -112,7 +112,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     const blocked=all().some(unresolved)||used()>=config.limit
     const card={contact:c.contact,destination:phone(person.number)?mask(person.number):'No number',goal,
       language:languageFor(c),duration:c.duration,maxINR:cost(c,config),self:config.self,context:c.approved_context,
-      warning:info.warning,updated:info.updated,
+      matched:info.matched,warning:info.warning,updated:info.updated,
       reason:!config.enabled?'Real calling is off.':!config.ready?'Check Sarvam settings in Advanced.':
         !eligible?'Check consent, number and self-test or trusted status in Advanced.':blocked?'Check pending calls and daily limits in Advanced.':''}
     const binding=JSON.stringify([card,person.revision,c.approvedFacts,info,config,

@@ -1,6 +1,5 @@
 import {randomUUID} from 'node:crypto'
 
-export const levels=['family','close_friend','friend','work','public']
 export const categories=['schedule','plans','deadlines','travel','progress','general']
 export const phrases=['Busy','Available for discussion','Draft in progress','Under review','Planning underway','No update yet']
 export const confirmation={needsConfirmation:true,message:'Needs Devansh confirmation.'}
@@ -12,10 +11,10 @@ export function field(value,max=300){
   return value.trim()
 }
 export function contact(input){
-  const {name,number='',language='en',relationship='',level='public',notes=''}=input
-  requireValid(levels.includes(level) && typeof number==='string' && (!number || /^\+[1-9]\d{7,14}$/.test(number)))
+  const {name,number='',language='en',relationship='',notes=''}=input
+  requireValid(typeof number==='string' && (!number || /^\+[1-9]\d{7,14}$/.test(number)))
   requireValid(typeof notes==='string' && notes.length<=2000 && typeof relationship==='string' && relationship.length<=80)
-  return {name:field(name,80),number,language:field(language,30),relationship,level,notes,
+  return {name:field(name,80),number,language:field(language,30),relationship,notes,
     consent:input.consent===true,trusted:input.trusted===true,disabled:input.disabled===true,revision:randomUUID()}
 }
 function date(v){
@@ -23,12 +22,12 @@ function date(v){
   return new Date(v).toISOString()
 }
 export function fact(input,imported=false){
-  const {category,title,details,source,visibility,phrase,expiry,start,end}=input
-  requireValid(categories.includes(category) && Array.isArray(visibility) && visibility.every(x=>levels.includes(x)))
+  const {category,title,details,source,phrase,expiry,start,end}=input
+  requireValid(categories.includes(category))
   requireValid(phrases.includes(phrase) && (category!=='schedule' || phrase==='Busy'))
   const updated=imported?date(input.updated):new Date().toISOString()
   requireValid(Date.parse(updated)<=Date.now())
-  const row={category,title:field(title),details:field(details,2000),source:field(source),visibility,
+  const row={category,title:field(title),details:field(details,2000),source:field(source),
     phrase,updated,expiry:expiry?date(expiry):'',private:input.private!==false,revision:randomUUID()}
   if(category==='schedule'){
     row.start=date(start)
@@ -40,7 +39,10 @@ export function fact(input,imported=false){
 export function library(db){
   db.exec('CREATE TABLE IF NOT EXISTS library(kind TEXT,id TEXT PRIMARY KEY,doc TEXT)')
   function list(kind){
-    return db.prepare('SELECT id,doc FROM library WHERE kind=?').all(kind).map(r=>({...JSON.parse(r.doc),id:r.id}))
+    return db.prepare('SELECT id,doc FROM library WHERE kind=?').all(kind).map(r=>{
+      const {level,sharing_level,visibility,...row}=JSON.parse(r.doc)
+      return {...row,id:r.id}
+    })
   }
   function save(kind,row,id=randomUUID()){
     requireValid(typeof id==='string' && (!db.prepare('SELECT kind FROM library WHERE id=?').get(id) ||
@@ -51,15 +53,15 @@ export function library(db){
   if(!list('seed').length){
     db.exec('BEGIN')
     save('seed',{})
-    save('contact',contact({name:'Demo Finch',level:'close_friend',relationship:'Fictional demo'}))
+    save('contact',contact({name:'Demo Finch',relationship:'Fictional demo'}))
     for(const [category,phrase] of [['schedule','Busy'],['plans','Planning underway'],['progress','Draft in progress']]){
-      save('fact',fact({category,title:'Demo Orbit',details:'Fictional example',source:'Demo',visibility:levels,
+      save('fact',fact({category,title:'Demo Orbit',details:'Fictional example',source:'Demo',
         private:false,phrase,start:new Date(Date.now()+3600000).toISOString(),end:new Date(Date.now()+7200000).toISOString()}))
     }
     db.exec('COMMIT')
   }
   function manage(path,b){
-    if(path==='/library')return {contacts:list('contact'),facts:list('fact'),levels,categories,phrases}
+    if(path==='/library')return {contacts:list('contact'),facts:list('fact'),categories,phrases}
     if(path==='/import'){
       requireValid(Array.isArray(b.facts) && b.facts.length<=500)
       requireValid(b.facts.every(x=>x && typeof x==='object'))
@@ -89,6 +91,7 @@ export function library(db){
     try{
       db.prepare('DELETE FROM library WHERE kind=?').run('pack')
       for(const row of rows)save('pack',row)
+      save('imported',{at:new Date().toISOString()},'pack-import')
       db.exec('COMMIT')
     }catch(error){db.exec('ROLLBACK');throw error}
   }
@@ -97,11 +100,9 @@ export function library(db){
 
 // Only controlled vocabulary leaves the library. Never copy free text from a record.
 export function lookup(rows,c,name,b){
-  if(name==='get_contact_context')return {level:c.level}
+  if(name==='get_contact_context')return {consent:!!c.consent}
   const schedule=['get_schedule','check_availability'].includes(name)
-  const close=['family','close_friend'].includes(c.level)
-  if(!schedule && !close)return confirmation
-  const allowed=rows.filter(r=>!r.private && r.visibility.includes(c.level) &&
+  const allowed=rows.filter(r=>!r.private &&
     c.approvedFacts?.includes(r.revision) && Date.now()-Date.parse(r.updated)<30*86400000 &&
     (!r.expiry || Date.parse(r.expiry)>Date.now()))
   if(schedule){
@@ -110,7 +111,7 @@ export function lookup(rows,c,name,b){
     requireValid(start<end && Date.parse(end)-Date.parse(start)<=86400000)
     const hits=allowed.filter(r=>r.category==='schedule' && r.start<end && r.end>start)
     if(!hits.length)return confirmation
-    if(!close || name==='check_availability')return {availability:'busy'}
+    if(name==='check_availability')return {availability:'busy'}
     return {availability:'busy',start:hits[0].start,end:hits[0].end}
   }
   if(!(name==='get_progress'?b.project:b.topic))return confirmation

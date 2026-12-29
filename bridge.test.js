@@ -5,12 +5,12 @@ import {once} from 'node:events'
 import {runInNewContext} from 'node:vm'
 import {readFileSync} from 'node:fs'
 import {current} from './bridge.js'
-import {lookup,contact,fact,levels} from './context.js'
+import {lookup,contact,fact} from './context.js'
 
 const now=Date.now()
 const iso=ms=>new Date(now+ms).toISOString()
 const range={start:iso(0),end:iso(86400000)}
-const row={category:'schedule',title:'Demo Orbit',details:'secret detail',source:'private source',visibility:levels,
+const row={category:'schedule',title:'Demo Orbit',details:'secret detail',source:'private source',
   phrase:'Busy',start:iso(60000),end:iso(3600000),private:false}
 test('consent is independent of provider configuration and simulation mode',()=>{
   const p={id:'demo',revision:'initial',consent:false}
@@ -26,22 +26,17 @@ test('consent is independent of provider configuration and simulation mode',()=>
 })
 test('schedule visibility, stale and private records, scoped topics',()=>{
   const f=fact(row)
-  const c={level:'family',approvedFacts:[f.revision]}
+  const c={approvedFacts:[f.revision]}
   const read=(change={},args=range)=>lookup([{...f,...change}],c,'get_schedule',args)
   assert.equal(read().start,f.start)
-  for(const x of [{private:true},{visibility:['work']},{expiry:iso(-1000)},{updated:iso(-31*86400000)},{revision:'changed'}])
+  for(const x of [{private:true},{expiry:iso(-1000)},{updated:iso(-31*86400000)},{revision:'changed'}])
     assert.ok(read(x).needsConfirmation)
   assert.ok(read({},{start:iso(4000000),end:iso(5000000)}).needsConfirmation)
   assert.throws(()=>read({},{...range,end:iso(90000000)}))
   assert.throws(()=>fact({...row,phrase:'password'}))
   assert.throws(()=>contact({name:'Demo',number:'invalid'}))
-  for(const level of ['work','public','friend']){
-    c.level=level
-    assert.deepEqual(read(),{availability:'busy'})
-    assert.deepEqual(lookup([f],c,'check_availability',range),{availability:'busy'})
-    assert.ok(lookup([{...f,category:'progress'}],c,'get_progress',{project:row.title}).needsConfirmation)
-    assert.ok(lookup([{...f,category:'plans'}],c,'get_plans',{topic:row.title}).needsConfirmation)
-  }
+  assert.deepEqual(lookup([f],c,'check_availability',range),{availability:'busy'})
+  assert.ok(lookup([f],c,'get_progress',{project:'Other'}).needsConfirmation)
 })
 test('context bridge with isolated SQLite and mock transport',async t=>{
   const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'19439',MUSE_TEST_DB:':memory:',
@@ -71,12 +66,12 @@ test('context bridge with isolated SQLite and mock transport',async t=>{
     const p={name:'Demo Birch',notes:'hidden note',level:'work'}
     const person=await post('contact',p)
     const c=await post('intents/call',{...base,contact:person.id})
-    assert.deepEqual(c.relevant,[{category:'schedule',availability:'busy'}])
+    assert.ok(c.relevant.some(f=>f.category==='schedule'&&f.availability==='busy'))
     const {id}=c
     const {token}=await post('approve',{id})
-    assert.deepEqual(await post('tool/get_contact_context',{id},token),{level:'work'})
-    assert.deepEqual(await post('tool/get_schedule',{id,...range},token),{availability:'busy'})
-    assert.ok((await post('tool/get_progress',{id,project:base.topic},token)).needsConfirmation)
+    assert.deepEqual(await post('tool/get_contact_context',{id},token),{consent:false})
+    assert.equal((await post('tool/get_schedule',{id,...range},token)).availability,'busy')
+    assert.equal((await post('tool/get_progress',{id,project:base.topic},token)).status,'Draft in progress')
     await post('library',{},token,403)
     const other=await post('intents/call',base)
     await post('approve',{id:other.id})

@@ -137,7 +137,7 @@ async function refresh(){
   const focus=document.activeElement.id
   $('view').innerHTML=previous=html
   for(const id of open) if($(id)) $(id).open=true
-  for(const [id,v,checked] of fields) if($(id)){ $(id).value=v; $(id).checked=checked }
+  for(const [id,v,checked] of fields) if($(id)&&$(id).type!=='file'){ $(id).value=v; $(id).checked=checked }
   if($(focus)) $(focus).focus()
 }
 function show(e){$('notice').textContent=e.message}
@@ -233,33 +233,46 @@ function manager(){
   const form=people?
     input('name','Name',r.name)+`<label>E.164 number · private, optional<input type="password" autocomplete="off" id="number" value="${esc(r.number||'')}"></label>`+
     input('language','Language',r.language||'en')+input('relationship','Relationship · private',r.relationship)+
-    pick('level','Sharing level',lib.levels,r.level||'public')+input('notes','Approved notes · owner only',r.notes)+
+    input('notes','Approved notes · owner only',r.notes)+
     flag('consent','Consented to AI calls',!!r.consent)+flag('trusted','Trusted for one-confirmation calls',!!r.trusted)+flag('disabled','Disabled',!!r.disabled):
     pick('category','Category',lib.categories,r.category)+input('title','Topic or title · private',r.title)+
     input('details','Details · private',r.details)+input('source','Source · private',r.source)+
     pick('phrase','Approved status · schedule must use Busy',lib.phrases,r.phrase)+
     input('start','Schedule start · ISO date and time',r.start)+input('end','Schedule end · ISO date and time',r.end)+
     input('expiry','Optional expiry · ISO date and time',r.expiry)+
-    flag('private','Private · block all tools',r.private!==false)+
-    '<h3>Allowed audiences</h3>'+lib.levels.map(l=>flag(l,l,!!r.visibility?.includes(l))).join('')
-  return `<h1>${people?'Contacts':'Context library'}</h1><p>${people?'Consent and sharing rules apply per contact.':'Only approved statuses and permitted times can leave this library.'}</p>
+    flag('private','Private · block all tools',r.private!==false)
+  return `<h1>${people?'Contacts':'Context library'}</h1><p>${people?'Record consent and trust separately for each contact.':'Only approved statuses and permitted times can leave this library.'}</p>
     <div class="grid"><div><section><div class="row"><h2>${list.length} records</h2>${btn('edit','＋ New '+noun)}</div>
     ${list.map(x=>`<article><div class="tag">${people?(x.disabled?'Disabled':x.consent?'Consent recorded':'Simulation only'):x.private?'Private':esc(x.category)}</div>
-      <h3>${esc(x.name||x.title)}</h3>${people?esc(x.level+' · '+x.language):esc(x.phrase+' · '+x.visibility.join(', '))+'<p>Updated '+esc(x.updated)+'</p>'}
+      <h3>${esc(x.name||x.title)}</h3>${people?esc(x.language):esc(x.phrase)+'<p>Updated '+esc(x.updated)+'</p>'}
       <div>${btn('edit','Edit',x.id)} ${btn('remove','Delete',x.id,'alt')}</div></article>`).join('')}</section>
-    ${people?'':`<section><h2>Muse context pack</h2><p>Last updated ${esc(lib.packUpdated||'No pack yet')}</p><p>Private export. Import replaces the previous pack.</p>${btn('packOut','Export pack')}<input type="file" id="packFile" accept=".json">${btn('packIn','Import pack')}</section><section><h2>Context JSON</h2><p>Includes private fields. Import updates matching IDs.</p>${btn('export','Export JSON')}<input type="file" id="file" accept=".json">${btn('import','Import JSON')}</section>`}
+    ${people?'':`<section><h2>Muse context pack</h2><p>${packStatus()}</p>
+    <p>Any consented contact can receive suggestions. Check the exact preview before calling.</p>
+    ${lib.pack.map(x=>`<article><b>${esc(x.title)}</b> · ${esc(x.type)} · ${freshness(x)}${x.hidden?' · Private':''}
+      ${x.start?'<p>'+localTime(x.start)+' – '+localTime(x.end)+'</p>':''}
+      <p>Updated ${localTime(x.updated_at)} · Expires ${localTime(x.expires_at)}</p></article>`).join('')}<p>Private export. Import replaces the previous pack.</p>${btn('packOut','Export pack')}<input type="file" id="packFile" accept=".json">${btn('packIn','Import pack')}</section><section><h2>Context JSON</h2><p>Includes private fields. Import updates matching IDs.</p>${btn('export','Export JSON')}<input type="file" id="file" accept=".json">${btn('import','Import JSON')}</section>`}
     <section><h2>Retention</h2><p>Older calls, follow-ups, transcripts and audit records are permanently removed.</p>${input('days','Keep days · 1 to 365',lib.days)}${btn('retention','Apply retention')}</section></div>
     <section><h2>${r.id?'Edit':'Add'} ${noun}</h2>${form}${btn('save','Save '+noun,r.id)}</section></div>`
+}
+function localTime(value){return new Date(value).toLocaleString()}
+function freshness(x){
+  if(Date.parse(x.expires_at)<=Date.now())return 'Expired'
+  if(x.end&&Date.parse(x.end)<=Date.now())return 'Ended'
+  return 'Fresh'
+}
+function packStatus(){
+  const rows=lib.pack||[]
+  return rows.length+' items · '+rows.filter(x=>freshness(x)==='Fresh').length+' fresh · '+(lib.imported?'Imported '+localTime(lib.imported):'No import time recorded')
 }
 async function manage(action,id){
   const people=location.pathname==='/contacts'
   const kind=people?'contact':'fact'
   if(action==='edit') editing=id
   if(action==='save'){
-    const keys=people?['name','number','language','relationship','level','notes']:['category','title','details','source','phrase','start','end','expiry']
+    const keys=people?['name','number','language','relationship','notes']:['category','title','details','source','phrase','start','end','expiry']
     const values=Object.fromEntries(keys.map(k=>[k,$(k).value]))
     await api(kind,{id,...values,...(people?{consent:$('consent').checked,trusted:$('trusted').checked,disabled:$('disabled').checked}:
-      {private:$('private').checked,visibility:lib.levels.filter(x=>$(x).checked)})})
+      {private:$('private').checked})})
     editing=''
   }
   if(action==='remove' && confirm('Delete this record?')){await api(kind,{id,remove:true});editing=''}
@@ -267,7 +280,8 @@ async function manage(action,id){
   if(action==='packIn'){
     const pack=JSON.parse(await $('packFile').files[0].text())
     if(!Array.isArray(pack.items))throw Error('Expected a context pack with an items array.')
-    if(confirm('Replace the imported pack? Existing library facts are kept.'))await api('pack',{items:pack.items})
+    if(!confirm('Replace the imported pack? Existing library facts are kept.'))return
+    await api('pack',{items:pack.items})
   }
   if(action==='export'||action==='packOut'){
     const a=document.createElement('a')
@@ -283,12 +297,13 @@ async function manage(action,id){
     editing=''
   }
   lib=await api('library')
+  if(action==='packIn')$('notice').textContent='Saved '+packStatus()
   previous=''
   $('view').innerHTML=''
 }
 function startForm(){
   return `<section class="hero"><div class="tag">Context-aware simulation</div><h2>Plan a conversation</h2>
-    <label>Contact<select id="person">${lib.contacts.filter(p=>!p.disabled).map(p=>`<option value="${p.id}">${esc(p.name)} · ${p.level} · ${p.consent?'consented':'simulation only'}</option>`).join('')}</select></label>
+    <label>Contact<select id="person">${lib.contacts.filter(p=>!p.disabled).map(p=>`<option value="${p.id}">${esc(p.name)} · ${p.consent?'consented':'simulation only'}</option>`).join('')}</select></label>
     ${input('topic','Topic','Demo Orbit')}<label>Approved context for this call<textarea rows="2" id="manualContext" maxlength="500">No details confirmed. Ask Devansh.</textarea></label>${input('instructions','Optional instructions')}
     ${pick('provider','Voice provider · mocked',['sarvam','elevenlabs'])}
     <div class="row">${input('duration','Maximum seconds',60)}${input('cap','Budget · US cents',50)}</div>
@@ -296,7 +311,7 @@ function startForm(){
 }
 function briefView(c){
   return `<section class="hero"><div class="tag">${esc(c.provider)} · ${c.simulated?'Simulation':c.real?'Real attempt':'Offline preview'}</div>
-    <h2>${esc(c.contact)} · ${esc(c.goal)}</h2><p>${esc(c.level)} · ${esc(c.language)} · ${c.duration}s · ${c.estimate}¢ estimate / ${c.cap}¢ cap</p>
+    <h2>${esc(c.contact)} · ${esc(c.goal)}</h2><p>${esc(c.language)} · ${c.duration}s · ${c.estimate}¢ estimate / ${c.cap}¢ cap</p>
     <h3>Must say</h3><p>${esc(c.mustSay.join(' '))}</p><h3>Must avoid</h3><p>${esc(c.mustNotSay.join(' · '))}</p>
     <h3>Approved context for this call</h3><p>${esc(c.approved_context??'Older brief. Create a new brief before dialling.')}</p>
     <h3>Local tool facts</h3>${c.relevant.map(x=>`<p>${esc(Object.values(x).join(' · '))}</p>`).join('')||'Needs confirmation'}

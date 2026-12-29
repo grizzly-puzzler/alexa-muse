@@ -4,9 +4,9 @@
       "type": "schedule",
       "title": "Demo workshop",
       "details": "Fictional event",
+      "share_text": "Devansh has a workshop.",
       "updated_at": "2025-01-01T12:00:00Z",
       "expires_at": "2025-01-03T00:00:00Z",
-      "sharing_level": "family",
       "source": "Muse",
       "start": "2025-01-02T18:00:00+05:30",
       "end": "2025-01-02T19:30:00+05:30"
@@ -17,7 +17,6 @@
       "details": "Fictional group plan",
       "updated_at": "2025-01-01T12:00:00Z",
       "expires_at": "2025-01-03T00:00:00Z",
-      "sharing_level": "family",
       "source": "Muse",
       "share_text": "The group prefers an early dinner."
     },
@@ -27,7 +26,6 @@
       "details": "Fictional progress",
       "updated_at": "2025-01-01T12:00:00Z",
       "expires_at": "2025-01-03T00:00:00Z",
-      "sharing_level": "family",
       "source": "Muse",
       "share_text": "The draft is under review."
     },
@@ -37,7 +35,6 @@
       "details": "Fictional preference",
       "updated_at": "2025-01-01T12:00:00Z",
       "expires_at": "2025-01-03T00:00:00Z",
-      "sharing_level": "family",
       "source": "Muse",
       "share_text": "Vegetarian options are preferred."
     },
@@ -47,7 +44,6 @@
       "details": "Fictional standing fact",
       "updated_at": "2025-01-01T12:00:00Z",
       "expires_at": "2025-01-03T00:00:00Z",
-      "sharing_level": "family",
       "source": "Muse",
       "share_text": "The workshop is online."
     }

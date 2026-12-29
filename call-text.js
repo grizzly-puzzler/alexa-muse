@@ -55,7 +55,7 @@ export function cleanText(value,context=false){
 }
 
 // Only existing preset lookups can suggest text when the owner omitted the
-// field. Recheck revision, visibility and freshness before each disclosure.
+// field. Recheck revision, privacy and freshness before each disclosure.
 function suggestion(c,store){
   if(!purposes.some(p=>p.toLowerCase()===c.goal.toLowerCase()))return defaultContext
   const rows=store.list('fact')

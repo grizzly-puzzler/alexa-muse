@@ -109,14 +109,14 @@ export function mountTalk(root,api,refresh){
       },id)
       if(!result.intent){
         feedback.textContent=result.clarify
-        for(const p of result.choices)button(choices,p.name+' · '+p.level+' · '+p.id.slice(0,6),()=>preview(p.id))
+        for(const p of result.choices)button(choices,p.name+' · '+p.id.slice(0,6),()=>preview(p.id))
         return
       }
       const p=await api('intents/preview',result.intent)
       if(version!==revision)return
       const context=p.relevant.map(f=>Object.values(f).join(' · ')).join('\n')||'Needs confirmation'
       proposal.textContent=[p.contact+' — '+p.goal,p.provider+' · '+p.duration+'s · '+p.estimate+'¢ estimate / '+p.cap+'¢ cap',
-        p.level+' · '+(p.consent?'Consent recorded':'No consent · simulation only for approval'),
+        (p.consent?'Consent recorded':'No consent · simulation only for approval'),
         'Approved context for this call',p.approved_context,'Local tool facts · separate from the outbound message',context].join('\n')
       button(proposal,'Create '+(p.simulated?'simulation':'offline')+' brief',async()=>{
         if(saving || version!==revision)return

@@ -27,7 +27,7 @@ function config(){
 function fixture(transport=async()=>Response.json({attempt_id:randomUUID()})){
   const env=config(),runs=new Map(),events=[]
   const store=library(new DatabaseSync(':memory:'))
-  const person=contact({name:'Demo Caller',number,consent:true,level:'close_friend',notes:'hidden note'})
+  const person=contact({name:'Demo Caller',number,consent:true,notes:'hidden note'})
   const {id}=store.manage('/contact',person)
   function approved(){
     const c=brief({contact:id,topic:'Demo Orbit',language:'hi',duration:120},store)

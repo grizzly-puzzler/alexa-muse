@@ -1,4 +1,4 @@
-import {levels,requireValid as check,field} from './context.js'
+import {requireValid as check,field} from './context.js'
 import {cleanText,defaultContext} from './call-text.js'
 
 const date=x=>{check(typeof x==='string'&&Number.isFinite(Date.parse(x)));return new Date(x).toISOString()}
@@ -7,21 +7,21 @@ export function validatePack(items,now=Date.now()){
   return items.map(x=>{
     check(['schedule','plan','progress','preference','fact'].includes(x?.type))
     check(['Muse','manual','calendar','other'].includes(x.source))
-    check([...levels,'private'].includes(x.sharing_level))
+    check(x.private===undefined||typeof x.private==='boolean')
     const updated_at=date(x.updated_at)
     check(Date.parse(updated_at)<=now)
     if(!x.expires_at)check(Number.isFinite(x.freshness_hours)&&x.freshness_hours>0&&x.freshness_hours<=8760)
     const expires_at=x.expires_at?date(x.expires_at):new Date(Date.parse(updated_at)+x.freshness_hours*3600000).toISOString()
     check(expires_at>updated_at)
     const row={type:x.type,title:field(x.title??x.topic),details:field(x.details,2000),updated_at,expires_at,
-      sharing_level:x.sharing_level,source:x.source,private:x.private===true||x.sharing_level==='private'}
+      source:x.source,private:x.private===true}
     if(x.start||x.end||x.type==='schedule'){
       row.start=date(x.start)
       row.end=date(x.end)
       check(row.start<row.end)
     }
     // Raw details stay local. Publishing a short excerpt is an explicit export decision.
-    if(x.share_text&&!row.private&&x.type!=='schedule')row.share_text=cleanText(field(x.share_text,160),true)
+    if(x.share_text&&!row.private)row.share_text=cleanText(field(x.share_text,160),true)
     return row
   })
 }
@@ -57,37 +57,67 @@ export function windowFor(topic,now=new Date()){
   }else if(days===1&&(/dinner|tonight|evening/.test(text)))start.setHours(17)
   return {start,end,label,scheduled:!!(time||iso||named||/\b(today|tomorrow|tonight|next week|dinner|lunch|meeting|schedule|availability)\b/.test(text))}
 }
-const stamp=d=>new Date(d).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase()
+const day=d=>new Date(d).toLocaleDateString('en-GB',{month:'long',day:'numeric'})
+function stamp(value){
+  const d=new Date(value),hour=d.getHours()%12||12
+  // Keep the four-digit credential screen intact even for times like 10:30.
+  const suffix=d.getHours()<12?' am':' pm'
+  const minutes=String(d.getMinutes()).padStart(2,'0')
+  if(hour<10)return hour+':'+minutes+suffix
+  if(minutes==='00')return hour+suffix
+  return ['ten','eleven','twelve'][hour-10]+' '+minutes+suffix
+}
+function interval(r){
+  if(new Date(r.start).toDateString()===new Date(r.end).toDateString())
+    return day(r.start)+' from '+stamp(r.start)+' to '+stamp(r.end)
+  return 'from '+day(r.start)+' to '+day(r.end)
+}
 export function suggest(store,person,topic,now=new Date()){
+  const result={text:defaultContext,matched:[],updated:null,warning:''}
+  if(!person.consent)return {...result,warning:'Record consent before suggesting context.'}
   const w=windowFor(topic,now)
-  const close=['family','close_friend'].includes(person.level)
-  const words=topic.toLowerCase().match(/[\p{L}]+/gu)?.filter(word=>word.length>2&&!['the','and','tomorrow','today','tonight','next','week','for','about'].includes(word))||[]
+  const general=!w.scheduled&&/\b(ask|questions?|check.in|catch.up|anything|something|chat|plans?|free|available|updates?)\b/i.test(topic)
+  const until=general?+now+7*86400000:+w.end
+  const words=topic.toLowerCase().match(/[\p{L}]+/gu)?.filter(word=>word.length>2&&!['the','and','tomorrow','today','tonight','next','week','for','about','whether','she','wants','ask','something'].includes(word))||[]
   const matches=title=>title.toLowerCase().split(/[^\p{L}]+/u).some(word=>words.includes(word))
-  const rows=store.list('pack').filter(x=>!x.private&&[person.level,'public'].includes(x.sharing_level))
+  const rows=store.list('pack').filter(x=>!x.private)
   for(const r of store.list('fact')){
-    if(r.private||!r.visibility.includes(person.level))continue
+    if(r.private||r.source==='Demo')continue
     const expiry=Math.min(Date.parse(r.expiry)||Infinity,Date.parse(r.updated)+30*86400000)
     rows.push({...r,type:r.category,share_text:r.phrase,updated_at:r.updated,expires_at:new Date(expiry).toISOString()})
   }
+  const warnings=new Set(),parts=[]
   const relevant=rows.filter(r=>{
-    if(r.start && !(Date.parse(r.start)<w.end && Date.parse(r.end)>Math.max(+now,+w.start)))return false
-    if(r.type==='schedule')return w.scheduled
-    return matches(r.title)&&!!r.share_text&&(close||['preference','fact'].includes(r.type))
-  })
-  const fresh=relevant.filter(r=>Date.parse(r.expires_at)>now&&Date.parse(r.updated_at)<=now)
-  const busy=fresh.filter(x=>x.type==='schedule').sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))
-  const detail=fresh.filter(x=>x.type!=='schedule').sort((a,b)=>b.updated_at.localeCompare(a.updated_at))[0]
-  const parts=[]
-  if(w.scheduled){
-    if(!busy.length)parts.push('Devansh’s availability for '+w.label+' is not confirmed. Ask what time they prefer and say Devansh will confirm.')
-    else if(!close||w.label==='next week'||busy.length>1)parts.push('Devansh has a busy period '+w.label+'. Ask for a preferred time. Devansh will confirm.')
-    else{
-      const r=busy[0]
-      const sameDay=new Date(r.start).toDateString()===new Date(r.end).toDateString()
-      parts.push('Devansh is busy '+w.label+(sameDay?' from '+stamp(r.start)+' to '+stamp(r.end):'')+'. No time is confirmed.')
+    if(r.type==='schedule'?!(w.scheduled||general||matches(r.title)):!matches(r.title))return false
+    if(Date.parse(r.expires_at)<=now||Date.parse(r.updated_at)>now||Date.parse(r.end)<=now){
+      warnings.add('Some context is stale, expired or ended.')
+      return false
     }
+    return !r.start||(Date.parse(r.start)<until&&Date.parse(r.end)>w.start)
+  })
+  const schedules=relevant.filter(r=>r.type==='schedule').sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))
+  const details=relevant.filter(r=>r.type!=='schedule').sort((a,b)=>b.updated_at.localeCompare(a.updated_at))
+  function include(r){
+    try{
+      const excerpt=cleanText(r.share_text||r.title,true)
+      const schedule=r.type==='schedule'
+      const text=schedule?excerpt.replace(/[.!?]+$/,'')+' '+interval(r)+'.':excerpt
+      const candidate=[...parts,text,...(schedule?['No new plan is confirmed.']:[])].join(' ')
+      cleanText(candidate,true)
+      parts.push(text)
+      result.matched.push(r.title)
+      result.updated=[result.updated,r.updated_at].sort().at(-1)
+    }catch{warnings.add('Some context failed screening or exceeded the length limit.')}
   }
-  if(detail && !(w.scheduled&&!busy.length))parts.push(detail.share_text)
-  const warning=relevant.length>fresh.length?'Some relevant context is stale.':(!fresh.length||(w.scheduled&&!busy.length))?'No current schedule or matching context.':''
-  return {text:parts.join(' ')||defaultContext,warning,updated:relevant.map(x=>x.updated_at).sort().at(-1)||null}
+  for(const r of schedules)include(r)
+  if(parts.length)parts.push('No new plan is confirmed.')
+  else if(w.scheduled){
+    parts.push('Devansh’s availability for '+w.label+' is not confirmed. Ask what time they prefer and say Devansh will confirm.')
+    warnings.add('No current schedule match.')
+  }
+  for(const r of details)include(r)
+  if(!result.matched.length)warnings.add('No current matching context.')
+  result.warning=[...warnings].join(' ')
+  result.text=parts.join(' ')||defaultContext
+  return result
 }

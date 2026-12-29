@@ -88,7 +88,7 @@ function sign(data) {
   return createHmac('sha256',key).update(data).digest('base64url')
 }
 function token(c) {
-  const data = Buffer.from(JSON.stringify([c.id,c.person,c.revision,c.level,c.permissions,c.expires,sign(c.contact)])).toString('base64url')
+  const data = Buffer.from(JSON.stringify([c.id,c.person,c.revision,c.permissions,c.expires,sign(c.contact)])).toString('base64url')
   return data+'.'+sign(data)
 }
 function authorize(c,auth) {
@@ -201,7 +201,7 @@ async function route(path,b,req) {
     const {ready,enabled,self,limit,used}=outbound.status()
     const today=[...runs.values()].filter(c=>c.real && new Date(c.real.started).toDateString()===new Date().toDateString()).length
     return {ready,enabled,self,limit,used,today,
-      contacts:store.list('contact').filter(p=>!p.disabled).map(({id,name,language,level})=>({id,name,language,level})),
+      contacts:store.list('contact').filter(p=>!p.disabled).map(({id,name,language})=>({id,name,language})),
       calls:[...runs.values()].filter(c=>c.real).sort((a,b)=>b.real.started-a.real.started).slice(0,30).map(recent)}
   }
   if(path==='/quick/preview')return outbound.preview(b)
@@ -211,15 +211,17 @@ async function route(path,b,req) {
     return {items:store.list('pack').map(({id,...row})=>row)}
   }
   if(path==='/library')return {...store.manage(path,b),warnings,days,sarvam:outbound.status(),
-    packUpdated:store.list('pack').map(x=>x.updated_at).sort().at(-1)}
+    imported:store.list('imported')[0]?.at,
+    pack:store.list('pack').map(({type,title,start,end,updated_at,expires_at,private:hidden})=>
+      ({type,title,start,end,updated_at,expires_at,hidden}))}
   if(['/contact','/fact','/import'].includes(path))return store.manage(path,b)
   if(path==='/intents/call' || path==='/intents/preview'){
     const c=brief(b,store)
     if(!c.simulated)check(c.duration<=outbound.status().duration,422)
     const preview=sign(JSON.stringify({...c,id:null}))
     if(path==='/intents/preview'){
-      const {contact,goal,provider,duration,estimate,cap,consent,level,relevant,approved_context,simulated}=c
-      return {contact,goal,provider,duration,estimate,cap,consent,level,relevant,approved_context,simulated,preview}
+      const {contact,goal,provider,duration,estimate,cap,consent,relevant,approved_context,simulated}=c
+      return {contact,goal,provider,duration,estimate,cap,consent,relevant,approved_context,simulated,preview}
     }
     if(b.preview!==undefined)check(b.preview===preview,409)
     c.confirmation='Brief prepared for '+c.contact+' about '+c.goal+'. Please review and approve it.'

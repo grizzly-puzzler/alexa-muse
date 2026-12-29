@@ -21,7 +21,7 @@ export function parseCommand(text,people,settings={},selectedId){
   if(!matches.length)matches=enabled.filter(p=>near(name,key(p.name)))
   const person=selectedId?matches.find(p=>p.id===selectedId):matches.length===1?matches[0]:null
   if(!person)return {clarify:matches.length?'Which contact did you mean?':'No matching contact. Edit the name or add a contact first.',
-    choices:matches.map(({id,name,level})=>({id,name,level}))}
+    choices:matches.map(({id,name})=>({id,name}))}
   const {provider='sarvam',duration=60,cap=50,simulated=false}=settings
   return {intent:{contact:person.id,topic:parts[2].trim(),language:person.language||'en',
     provider,duration,cap,simulated:simulated===true,approved_context:settings.approved_context??settings.approvedContext}}

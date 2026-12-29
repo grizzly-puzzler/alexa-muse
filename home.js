@@ -71,7 +71,7 @@ async function preview(choice){
       notify(parsed.clarify)
       for(const p of parsed.choices){
         const button=document.createElement('button')
-        button.textContent=p.name+' · '+p.level+' · '+p.id.slice(0,6)
+        button.textContent=p.name+' · '+p.id.slice(0,6)
         button.onclick=()=>preview(p.id)
         $('review').append(button)
       }
@@ -86,6 +86,7 @@ async function preview(choice){
     $('review').innerHTML=`<article><div class="tag">${r.self?'Self-test':r.reason?'Preview':'Trusted contact'} · ${esc(r.language)}</div>
       <h2>${esc(r.contact)} · ${esc(r.destination)}</h2><p>${esc(r.goal)}</p>
       <label>Exact context to share<textarea id="edit" rows="4" maxlength="500">${esc(r.context)}</textarea></label>
+      ${r.matched?.length?'<p>Matched · '+r.matched.map(esc).join(' · ')+'</p>':''}
       <p>${esc(r.warning)} ${r.updated?'Updated '+new Date(r.updated).toLocaleString():''}</p>
       <div class="row"><b>${r.duration} seconds max · est. ₹${esc(r.maxINR)} max</b>
       <button id="call" ${r.reason?'disabled':''}>Call now</button></div><p>${esc(r.reason)}</p></article>`

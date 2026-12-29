@@ -13,7 +13,7 @@ export function brief(b,store){
   const estimate=providers[provider].estimate(duration)
   check(Number.isInteger(cap)&&cap>=estimate && cap<=100)
   const topic=cleanText(b.topic??b.call_goal)
-  const c={id:randomUUID(),contact:person.name,person:person.id,revision:person.revision,level:person.level,
+  const c={id:randomUUID(),contact:person.name,person:person.id,revision:person.revision,
     simulated:b.simulated===true,selfTest:b.selfTest===true,language:field(b.language||person.language,30),
     goal:topic,provider,duration,cap,estimate,consent:person.consent,slow:b.slow===true,status:'brief',transcript:[],tasks:[],
     mustSay:[opening,...(b.instructions?[field(b.instructions)]:[])],

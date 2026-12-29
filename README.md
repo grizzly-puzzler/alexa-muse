@@ -6,36 +6,62 @@ A single-owner, local Node 24 app. The Echo intent, calendar fixture, Sarvam tur
 
 1. Run `npm start` from this directory. Node may print an experimental SQLite warning.
 2. Open the complete URL printed in the terminal or double-click `data/open.html` while the server runs. Both contain a random owner credential that rotates on restart. Keep them private. A bare localhost URL cannot authorize a new tab.
-3. Select **Simulator**, generate the brief, check contact permissions, approve the call and look up the meeting. Ask Muse the rescheduling question. Open **Dashboard** in the same tab to edit and release the reply or reject it. Return to **Simulator** to see the transcript and summary. Expand the audit log to inspect what was shared.
-4. Try **New simulation** with a timeout (one second in this scenario), or disable sharing the time. Rejection, timeout and adapter failure each produce a safe reply and a follow-up. Human approval remains pending until decision or call expiry.
-5. Run `npm test` for isolated tests on port 19438 with an in-memory database.
+3. Choose **Simulator → Plan a conversation**. Leave Demo Finch and Demo Orbit selected. Choose Sarvam or ElevenLabs, prepare and approve the brief, then run the conversation. The calendar, plans and progress queries use signed HTTP requests. Ask Muse, edit the proposal in Dashboard and release it. Return to Simulator and request a deadline follow-up. Review it on Dashboard. Try a second question, rejection or forced timeout. Quick meeting test preserves the original single-lookup flow.
+4. Run `npm test` with ports 19438 and 19439 free. Tests use in-memory databases, synthetic identifiers and injected HTTP responses. No vendor access is needed.
+
+## Architecture and trust boundaries
+
+Echo intent → owner brief → approval → signed token → mock voice session → policy-filtered tools → Muse review → transcript and pending work. The server binds only to 127.0.0.1. It serves the existing dashboard and simulator plus Contacts and Context. Storage is SQLite. See [Learning](LEARNING.md) and [Interview](INTERVIEW.md).
+
+**This repository is public. Local storage is plaintext.** The owner link, .env, numbers, notes, exports, transcripts and audit records must stay private. The server checks directory and database permissions on startup. Windows checks look for common broad ACL names and can miss localized groups or inherited grants. Review data/ permissions yourself before storing sensitive information. Protect backups separately. Configure retention from either editor (1–365 days, initial RETENTION_DAYS default 30). Calls, their tasks and audit events are pruned together by creation time at startup, hourly and after retention changes. Contacts and context remain until deleted. Deleting a contact revokes access but does not erase previous transcripts.
+
+The launch fragment becomes the X-Owner credential in tab session storage. Administrative requests require it. A separate HMAC token binds the call, contact, revision, sharing scope and expiry. Contact edits, disabling and deletion invalidate access. Approved facts are revision snapshots. Editing a fact requires a new brief to disclose its new version. A token lasts at most the shorter of the call duration and CALL_TTL_SECONDS. Anyone who obtains a bearer token can use it within its scope. Do not forward the owner link to a model, Echo or telephony service.
+
+### Context and permission policy
+
+- Contacts support family, close_friend, friend, work and public. Select a unique name or preferably a contact ID. Unconsented contacts can be simulated. Actual adapter dispatch additionally requires consent even for a self-test.
+- Context records support schedule, plans, deadlines, travel, progress and general. Enter ISO timestamps with a time zone. Start and end are required for a schedule. The demo event is seeded once for the next hour. If it has passed, edit it to fall within the next day.
+- Private is the default. Select audiences and explicitly uncheck Private to publish. Names, contact notes, sources, titles and raw details are excluded from tool responses. Only a controlled status vocabulary and permitted time ranges are published. Never put sensitive data into questions or instructions. The simulator accepts free-form local edits. Live previews restrict Gadget questions and spoken answers to a small list of safe phrases.
+- Only family and close_friend can receive approved event times and exact-topic plans or progress statuses. Other levels only see busy for eligible events. Unrecognized, stale (30 days), expired, missing or restricted data requires confirmation. No calendar entry does not prove availability. Deadlines, travel and general facts are stored for owner review only.
+- Export downloads an array including private fields. Import validates all entries, keeps timestamps, creates fresh revisions and updates matching IDs. Omit id for new rows. Use the export as a schema sample. This is manual JSON exchange, not a live sync.
+
+## Bridge contract
+
+Send JSON POST requests to the printed loopback origin. Owner endpoints use X-Owner. Tool endpoints use Authorization with the Bearer scheme. A future trusted gateway should supply the call ID and token itself, outside model inputs.
+
+| Endpoint | Inputs and behavior |
+| --- | --- |
+| /intents/call | contact, topic, language, optional instructions, provider (sarvam or elevenlabs), duration in seconds, cap in US cents. Set simulated true explicitly for a demo. Returns a brief without a token. |
+| /approve | id, optional review (defaults true and always required outside simulation). Issues token after policy validation. |
+| /tool/get_schedule and /tool/check_availability | id, start, end within a 24-hour interval. Looks for an approved overlap. |
+| /tool/get_plans and /tool/get_progress | id and topic or project matching the brief |
+| /tool/get_contact_context | id. Returns level only. |
+| /tool/create_pending_followup | id, action, details. Records a proposal only. |
+| /tool/ask_muse and /tool/result | id and question after a lookup, then poll with id. Only use a completed answer once per round. Up to five escalations and 60 tool requests per rolling minute. |
+| /state and /decide | Owner queue and review. Submit id, round, action (approve or reject) and edited answer for approvals. |
+| /task | id, task and decision (approved or rejected). Local decision only. |
+| /library, /contact, /fact, /import, /retention | Owner data management. Use remove true with id to delete a record. |
+| /intent and /tool/lookup | Original simulation-only meeting fixture. No access to the contact library. |
 
 ## Configuration
 
-Copy `.env.example` to `.env` to override defaults. Restart after changes. Keep runtime files outside source control.
+Copy .env.example to .env locally. Restart after edits. PORT defaults to 4317. CALL_SIGNING_KEY defaults to random bytes per restart. For stable tokens generate a private random key locally with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. CALL_TTL_SECONDS defaults to 900. MUSE_TIMEOUT_SECONDS defaults to 6. On timeout or adapter failure the server creates a follow-up. A pending review expires with the call.
 
-| Variable | Meaning |
-| --- | --- |
-| PORT | Loopback port, default 4317 |
-| CALL_SIGNING_KEY | Optional high-entropy signing key. Generate with `node -p "require('node:crypto').randomBytes(32).toString('hex')"` and store privately. Empty generates a fresh key per process, invalidating outstanding tokens after restart. |
-| CALL_TTL_SECONDS | Approved call lifetime, default 900, maximum 86400 |
-| MUSE_TIMEOUT_SECONDS | Adapter deadline in seconds, default 6, maximum 60 |
-| MUSE_ADAPTER | mock or gadget. Simulator always forces mock. |
-| GADGET_PAIRED | Leave false until verified pairing |
-| MUSEGADGET_BIN | Executable name or full path to a directly executable SDK CLI |
+### Echo and Gadget later
 
-## Connect Gadget later
+1. Pair the intended account and device in the vendor SDK and keep its login in the SDK store. Verify the actual CLI with `musegadget send-user-msg --help`. No paired CLI was available for verification.
+2. **Privacy warning — process arguments can be inspected locally.** Leave GADGET_ALLOW_ARGV=false. If the SDK supports stdin, implement that transport in muse.js before use. The fallback assumes `musegadget send-user-msg --wait <JSON-message>` and plain text stdout. It sends only a preset question. Only opt into argv after validating the syntax, recipient and exposure with synthetic data.
+3. Set MUSEGADGET_BIN, GADGET_PAIRED=true and MUSE_ADAPTER=gadget when ready. Simulations always use mock Muse. Implement an authenticated local Echo handler that maps its intent to /intents/call. Keep the owner credential in the trusted handler. Review each brief manually.
 
-Install the vendor SDK and pair the intended Echo/Gadget account using its setup flow. Keep SDK credentials in its credential store. Inspect `musegadget send-user-msg --help` locally. The stub in `muse.js` assumes `musegadget send-user-msg --wait <JSON-message>` with a single positional argument and plain answer text on stdout. Verify argument order, recipient selection and response parsing with synthetic data before enabling it. Adjust the stub if the paired version returns a structured envelope or diagnostics. The CLI receives the question and permitted context in process arguments, which may be visible to local processes.
+### Provider setup and remaining deployment work
 
-Set MUSE_ADAPTER=gadget, GADGET_PAIRED=true and MUSEGADGET_BIN as needed, then restart. Use a trusted local bridge with simulated=false to exercise the configured adapter. The SDK contract and hardware have not been tested. The bridge must separately handle Echo, Sarvam audio, telephony, a real calendar and actual delivery receipts.
+**ENABLE_REAL_CALLS=false. No phone HTTP transport is installed.** The provider classes implement request construction and accept an injected transport for tests. The local process only starts MockVoiceProvider. No environment switch alone will dial.
 
-## Local API
+1. In a separate development account configure the agent greeting, language, duration limit and prompt from providers.js. Map the tool definitions to a restricted HTTPS gateway. Never expose the local dashboard. Allow only scoped tools and verified callbacks. Implement a server-side mapping of bridge_id to token and provider conversation ID.
+2. For Sarvam create a voice agent and attach its [API tools](https://docs.sarvam.ai/voice-agents/build/tools/https-tool). Create a dedicated, single-recipient campaign with retries disabled. Configure bridge_id as a variable. Set SARVAM_ORG_ID, SARVAM_WORKSPACE_ID, SARVAM_CAMPAIGN_ID and SARVAM_API_KEY. The adapter builds a [stream cohort](https://docs.sarvam.ai/api-reference/campaigns/cohorts/stream) request. A running campaign can immediately dial queued contacts. The agent object is a configuration blueprint for the dashboard.
+3. For ElevenLabs use [agent creation](https://elevenlabs.io/docs/api-reference/agents/create), configure tools and link a test Twilio line. Set ELEVENLABS_AGENT_ID, ELEVENLABS_PHONE_ID and ELEVENLABS_API_KEY for the [outbound request](https://elevenlabs.io/docs/api-reference/integrations/twilio/outbound-call).
+4. Register [Sarvam callbacks](https://docs.sarvam.ai/voice-agents/settings/webhooks) and [ElevenLabs callbacks](https://elevenlabs.io/docs/eleven-api/resources/webhooks) through the gateway. Set SARVAM_WEBHOOK_SECRET and ELEVENLABS_WEBHOOK_SECRET. Preserve exact JSON and signature headers to /webhooks/sarvam or /webhooks/elevenlabs. Verify timestamp units, digest encoding and transcript fields against actual signed fixtures before forwarding. The local hooks assume seconds and hex HMAC, reject stale signatures and deduplicate identical payloads. Persist provider IDs before processing events.
+5. Estimate all-in rates with SARVAM_CENTS_PER_MINUTE and ELEVENLABS_CENTS_PER_MINUTE. The mock fallback is 10 US cents per started minute for either provider, purely illustrative. Cap is at most 100 cents and 300 seconds. [Sarvam](https://docs.sarvam.ai/voice-agents/overview) quotes a starting INR minute rate. [ElevenLabs](https://elevenlabs.io/pricing/agents) uses bundled minutes and overages with separate model and telephony charges. Convert comparable all-in costs before setting rates. Estimates cannot enforce a carrier invoice.
+6. Before live use implement a reviewed, idempotent server transport with provider-side cost and hangup limits. Configure SELF_TEST_NUMBER privately, record consent and validate the owner’s own number. Only then consider ENABLE_REAL_CALLS=true with selfTest true and a fresh approval. The guard blocks all other recipients. Broader calling needs a separate implementation and policy review.
 
-POST JSON with Content-Type application/json to http://127.0.0.1:4317. Owner operations require X-Owner with the private launch fragment (without #). Never give that credential to a model or phone client.
-
-- Owner POST /intent with {contact, intent, meeting, simulated:false} creates a brief and returns {id}. Use a trusted meeting value. Omit simulated for mock mode.
-- After human confirmation, owner POST /approve with {id, shareTime:true, review:true} issues {token}. Time sharing defaults off. Review defaults on. The call permits sending the question to Muse. Only turn review off for trusted scenarios.
-- Supply only Authorization: Bearer <token> to /tool/* routes. POST /tool/lookup with {id} returns the allowed meetingTime or an empty object. POST /tool/ask_muse with {id, question} after lookup when the backend cannot resolve the question. The server constructs context and permissions from the call. One escalation per call.
-- During review, poll /tool/result with {id}. Speak the returned answer only once when status is complete. No proposed text is exposed to tools. The dashboard uses /state and /decide with {id, action:"approve", answer} or {id, action:"reject"}. Stop polling on expiry or HTTP 403.
-- SQLite in data/muse.sqlite stores transcripts, questions, drafts, approval events, disclosed facts and follow-ups in plaintext. Restrict local file access and manage retention before using actual contact data. Audit records indicate release to the simulated transcript, not verified audio playback. Free text can contain private information. Only send questions appropriate for the contact. Keep this development server on loopback.
+Echo pairing, real Sarvam and ElevenLabs calls, calendar sync and automatic Muse context sync remain unconnected.

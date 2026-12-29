@@ -33,9 +33,14 @@ function record(c){
   ${c.audit.map(e=>`<article><time>${new Date(e.at).toLocaleString()}</time><br><b>${esc(e.action)}</b><pre>${esc(JSON.stringify(e.detail,null,2))}</pre></article>`).join('')}</details></section>`
 }
 function dashboard(all){
+  const running=all.filter(c=>['active','waiting','review'].includes(c.status))
   const pending=all.filter(c=>c.status==='review')
   const follow=all.filter(c=>c.followUp&&!c.tasks)
-  return `<div class="row"><div><h1>Call dashboard</h1>Review Muse answers before Sarvam speaks.</div><a class="btn" href="/simulator">＋ Simulate call</a></div>
+  return `<div class="row"><div><h1>Call dashboard</h1>Review answers before the voice assistant speaks.</div><a class="btn" href="/simulator">＋ Simulate call</a></div>
+  <div class="metrics">
+    <div><b>${running.length}</b> In progress</div><div><b>${lib.contacts.length}</b> Contacts</div>
+    <div><b>${lib.facts.length}</b> Context records</div><div><b>${all.filter(c=>c.status==='complete').length}</b> Completed</div>
+  </div>
   <div class="grid"><div><h2>Pending questions · ${pending.length}</h2>
   ${pending.map(review).join('')||'<section class="empty"><span>✓</span><h3>All caught up</h3><p>New answers will appear here for approval.</p></section>'}
   ${all.filter(c=>c.person&&c.status==='brief').map(briefView).join('')}<section><h2>Call history · ${all.length}</h2>${all.map(c=>`<details id="history${c.id}"><summary>${esc(c.contact)} · ${c.status} · ${new Date(c.audit[0].at).toLocaleString()}</summary>${c.person?briefView(c):''}${record(c)}</details>`).join('')||'<p>No calls yet.</p>'}</section></div>
@@ -69,7 +74,10 @@ function simulator(c){
 }
 async function refresh(){
   lib??=await api('library')
-  if($('privacy')) $('privacy').textContent=lib.warnings.join(' · ')
+  if($('privacy')){
+    $('privacy').textContent=lib.warnings.join(' · ')
+    $('privacy').className=lib.warnings.length>1?'warning':''
+  }
   const all=calls=managing?[]:await api('state')
   const html=managing?manager():sim?simulator(all.find(c=>c.id===selected && c.simulated)):dashboard(all)
   if(html===previous)return

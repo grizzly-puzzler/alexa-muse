@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {runInNewContext} from 'node:vm'
 import {readFileSync} from 'node:fs'
+import {current} from './bridge.js'
 import {lookup,contact,fact,levels} from './context.js'
 
 const now=Date.now()
@@ -11,6 +12,18 @@ const iso=ms=>new Date(now+ms).toISOString()
 const range={start:iso(0),end:iso(86400000)}
 const row={category:'schedule',title:'Demo Orbit',details:'secret detail',source:'private source',visibility:levels,
   phrase:'Busy',start:iso(60000),end:iso(3600000),private:false}
+test('consent is independent of provider configuration and simulation mode',()=>{
+  const p={id:'demo',revision:'initial',consent:false}
+  const c={person:p.id,revision:p.revision}
+  const store={list:()=>[p]}
+  assert.throws(()=>current(c,store),{status:403})
+  assert.equal(current({...c,simulated:true},store),p)
+  assert.equal(current({...c,selfTest:true},store),p)
+  p.consent=true
+  assert.equal(current(c,store),p)
+  p.revision='changed'
+  assert.throws(()=>current(c,store),{status:403})
+})
 test('schedule visibility, stale and private records, scoped topics',()=>{
   const f=fact(row)
   const c={level:'family',approvedFacts:[f.revision]}

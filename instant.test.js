@@ -4,6 +4,7 @@ import {randomUUID,randomBytes} from 'node:crypto'
 import {recent,poller} from './analytics.js'
 import {instant,configuration,authenticateHook} from './instant.js'
 import {brief} from './bridge.js'
+import {validatePack} from './pack.js'
 import {contact,library} from './context.js'
 import {cleanText,defaultContext,purposes} from './call-text.js'
 import {LaptopVoiceAdapter,ManualInputAdapter,EchoVoiceAdapter} from './input.js'
@@ -490,4 +491,24 @@ test('connected polling continues until both transcript and outcome arrive',asyn
   assert.equal(reads,3)
   assert.equal(c.transcript.length,1)
   assert.equal(recent(c).summary,'Ready.')
+})
+
+test('open-ended preview sends only confirmed trip wording to mock Sarvam',async()=>{
+  const sent=[]
+  const {service,c,store}=fixture(async(_,options)=>{
+    sent.push(JSON.parse(options.body).app_config.agent_variables)
+    return Response.json({attempt_id:attempt})
+  })
+  const at=days=>new Date(Date.now()+days*86400000).toISOString()
+  const trip={type:'schedule',source:'Muse',title:'Family break',details:'Local only',share_text:'Devansh is on a family trip',
+    start:at(1),end:at(4),updated_at:at(-1),expires_at:at(5)}
+  store.replacePack(validatePack([trip,{...trip,title:'Hidden event',private:true}]))
+  const topic='whether she wants to ask something'
+  const card=service.preview({contact:c.person,topic})
+  assert.deepEqual(card.matched,['Family break'])
+  assert.match(card.context,/family trip from/)
+  assert.doesNotMatch(card.context,/Local only|Hidden event/)
+  assert.equal(sent.length,0)
+  await service.confirm({nonce:card.nonce,confirmed:true})
+  assert.deepEqual(sent,[{user_name:card.contact,call_goal:topic,approved_context:card.context}])
 })

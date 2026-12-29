@@ -101,7 +101,9 @@ export function suggest(store,person,topic,now=new Date()){
     try{
       const excerpt=cleanText(r.share_text||r.title,true)
       const schedule=r.type==='schedule'
-      const text=schedule?excerpt.replace(/[.!?]+$/,'')+' '+interval(r)+'.':excerpt
+      const dates=schedule?interval(r):''
+      const text=schedule&&!excerpt.toLowerCase().includes(dates.toLowerCase())
+        ?excerpt.replace(/[.!?]+$/,'')+' '+dates+'.':excerpt
       const candidate=[...parts,text,...(schedule?['No new plan is confirmed.']:[])].join(' ')
       cleanText(candidate,true)
       parts.push(text)

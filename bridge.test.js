@@ -103,7 +103,18 @@ test('context bridge with isolated SQLite and mock transport',async t=>{
     }
     await load('/contacts')
     assert.match(fields.view.innerHTML,/Demo Finch/)
+    assert.doesNotMatch(fields.view.innerHTML,/Sharing level|Allowed audiences/)
+    const trip={type:'schedule',source:'Muse',title:'Demo trip',details:'Local only',
+      share_text:'Devansh has a family trip',sharing_level:'friend',updated_at:iso(-60000),
+      start:iso(86400000),end:iso(4*86400000),expires_at:iso(5*86400000)}
+    await post('pack',{items:[trip]})
+    const exported=await post('pack')
+    assert.equal(exported.items[0].share_text,trip.share_text)
+    assert.ok(!('sharing_level' in exported.items[0]))
     await load('/context')
+    assert.match(fields.view.innerHTML,/Demo trip/)
+    assert.match(fields.view.innerHTML,/1 fresh · Imported/)
+    assert.doesNotMatch(fields.view.innerHTML,/Sharing level|Allowed audiences/)
     assert.match(fields.view.innerHTML,/Demo Orbit/)
     await load('/simulator')
     fields.manualContext={value:'The draft is ready for review.'}

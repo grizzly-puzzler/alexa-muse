@@ -1,0 +1,55 @@
+{
+  "items": [
+    {
+      "type": "schedule",
+      "title": "Demo workshop",
+      "details": "Fictional event",
+      "updated_at": "2025-01-01T12:00:00Z",
+      "expires_at": "2025-01-03T00:00:00Z",
+      "sharing_level": "family",
+      "source": "Muse",
+      "start": "2025-01-02T18:00:00+05:30",
+      "end": "2025-01-02T19:30:00+05:30"
+    },
+    {
+      "type": "plan",
+      "title": "Dinner",
+      "details": "Fictional group plan",
+      "updated_at": "2025-01-01T12:00:00Z",
+      "expires_at": "2025-01-03T00:00:00Z",
+      "sharing_level": "family",
+      "source": "Muse",
+      "share_text": "The group prefers an early dinner."
+    },
+    {
+      "type": "progress",
+      "title": "Demo Orbit",
+      "details": "Fictional progress",
+      "updated_at": "2025-01-01T12:00:00Z",
+      "expires_at": "2025-01-03T00:00:00Z",
+      "sharing_level": "family",
+      "source": "Muse",
+      "share_text": "The draft is under review."
+    },
+    {
+      "type": "preference",
+      "title": "Dinner",
+      "details": "Fictional preference",
+      "updated_at": "2025-01-01T12:00:00Z",
+      "expires_at": "2025-01-03T00:00:00Z",
+      "sharing_level": "family",
+      "source": "Muse",
+      "share_text": "Vegetarian options are preferred."
+    },
+    {
+      "type": "fact",
+      "title": "Demo workshop",
+      "details": "Fictional standing fact",
+      "updated_at": "2025-01-01T12:00:00Z",
+      "expires_at": "2025-01-03T00:00:00Z",
+      "sharing_level": "family",
+      "source": "Muse",
+      "share_text": "The workshop is online."
+    }
+  ]
+}

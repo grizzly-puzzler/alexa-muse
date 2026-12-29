@@ -15,3 +15,6 @@ muse-context*.json
 *.db*
 *.sqlite-*
 coverage/
+
+*context-pack*.json
+!context-pack.example.json

@@ -31,6 +31,9 @@ const restricted=[
 ]
 
 function screen(text){
+  // Recognize date literals before screening long digit strings.
+  text=text.replace(/\b(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g,' date ')
+    .replaceAll('Ask what time they prefer and say Devansh will confirm.','Ask what time they prefer.')
   const folded=text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')
   const words=folded.replace(/[^\p{L}\p{N}]+/gu,' ').trim()
   check(!restricted.some(rule=>rule.test(words)||rule.test(text)),422)

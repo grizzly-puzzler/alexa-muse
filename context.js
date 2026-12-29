@@ -16,7 +16,7 @@ export function contact(input){
   requireValid(levels.includes(level) && typeof number==='string' && (!number || /^\+[1-9]\d{7,14}$/.test(number)))
   requireValid(typeof notes==='string' && notes.length<=2000 && typeof relationship==='string' && relationship.length<=80)
   return {name:field(name,80),number,language:field(language,30),relationship,level,notes,
-    consent:input.consent===true,disabled:input.disabled===true,revision:randomUUID()}
+    consent:input.consent===true,trusted:input.trusted===true,disabled:input.disabled===true,revision:randomUUID()}
 }
 function date(v){
   requireValid(typeof v==='string' && Number.isFinite(Date.parse(v)))
@@ -84,7 +84,15 @@ export function library(db){
     }
     return {id:save(kind,kind==='contact'?contact(b):fact(b),b.id||undefined)}
   }
-  return {list,manage}
+  function replacePack(rows){
+    db.exec('BEGIN')
+    try{
+      db.prepare('DELETE FROM library WHERE kind=?').run('pack')
+      for(const row of rows)save('pack',row)
+      db.exec('COMMIT')
+    }catch(error){db.exec('ROLLBACK');throw error}
+  }
+  return {list,manage,replacePack}
 }
 
 // Only controlled vocabulary leaves the library. Never copy free text from a record.

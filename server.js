@@ -1,6 +1,6 @@
 import {createServer} from 'node:http'
 import {randomBytes, randomUUID, createHmac, timingSafeEqual} from 'node:crypto'
-import {readFileSync, mkdirSync} from 'node:fs'
+import {readFileSync, mkdirSync, writeFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {ask_muse, configuredAdapter, MockMuseAdapter} from './muse.js'
 
@@ -179,4 +179,9 @@ createServer(async(req,res)=>{
     res.statusCode=e.status || (e instanceof SyntaxError?400:500)
     res.end(JSON.stringify({error:res.statusCode}))
   }
-}).listen(port,'127.0.0.1',()=>console.log('Open http://'+host+'/#'+owner))
+}).listen(port,'127.0.0.1',()=>{
+  const url='http://'+host+'/#'+owner
+  if (!process.env.MUSE_TEST_DB) writeFileSync('data/open.html',
+    '<meta http-equiv="refresh" content="0;url='+url+'"><a href="'+url+'">Open Muse</a>',{mode:0o600})
+  console.log('Open '+url)
+})

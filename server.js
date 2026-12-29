@@ -1,3 +1,4 @@
+import {verifyCallText} from './call-text.js'
 import {library} from './context.js'
 import {providers,opening} from './providers.js'
 import {instant,authenticateHook,unresolved} from './instant.js'
@@ -200,8 +201,8 @@ async function route(path,b,req) {
     const c=brief(b,store)
     const preview=sign(JSON.stringify({...c,id:null}))
     if(path==='/intents/preview'){
-      const {contact,goal,provider,duration,estimate,cap,consent,level,relevant,simulated}=c
-      return {contact,goal,provider,duration,estimate,cap,consent,level,relevant,simulated,preview}
+      const {contact,goal,provider,duration,estimate,cap,consent,level,relevant,approved_context,simulated}=c
+      return {contact,goal,provider,duration,estimate,cap,consent,level,relevant,approved_context,simulated,preview}
     }
     if(b.preview!==undefined)check(b.preview===preview,409)
     c.confirmation='Brief prepared for '+c.contact+' about '+c.goal+'. Please review and approve it.'
@@ -248,6 +249,7 @@ async function route(path,b,req) {
     case '/real/review': return outbound.review(c)
     case '/real/place':
       check(b.confirm===true,400)
+      check(Object.keys(b).every(k=>['id','nonce','confirm'].includes(k)),409)
       return outbound.place(c,b.nonce)
     case '/real/outcome':
       check(b.ended===true,400)
@@ -256,6 +258,7 @@ async function route(path,b,req) {
       check(c.status==='brief' && (c.simulated || c.person),409)
       if(c.person){
         current(c,store)
+        verifyCallText(c,store)
         check(providers[c.provider].estimate(c.duration)<=c.cap && c.cap<=100,403)
       }
       c.approved=true
@@ -263,7 +266,7 @@ async function route(path,b,req) {
         c.status='approved_offline'
         c.message='Approved, but not dialled. Real calling transport is not connected.'
         if(c.provider==='sarvam' && outbound.status().enabled)c.message='Approved, but not dialled. Review and confirm separately to place a real call.'
-        log(c,'Offline approval',{provider:c.provider})
+        log(c,'Offline approval',{provider:c.provider,goal:c.goal,approved_context:c.approved_context})
         return {status:c.status,message:c.message}
       }
       c.permissions=c.person?['muse','approved-context','pending-followup']:['muse']

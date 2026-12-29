@@ -1,7 +1,9 @@
 import {randomUUID,timingSafeEqual,createHash} from 'node:crypto'
 import {isIP} from 'node:net'
 import {current} from './bridge.js'
-import {lookup,requireValid as check} from './context.js'
+import {purposes,verifyCallText} from './call-text.js'
+export {purposes}
+import {requireValid as check} from './context.js'
 import {opening} from './providers.js'
 
 const phone=x=>typeof x==='string' && /^\+[1-9]\d{7,14}$/.test(x)
@@ -42,22 +44,10 @@ export function configuration(e){
   return {enabled,self,duration,limit,rate,hook:!!hook,checks,ready:Object.values(checks).every(Boolean)}
 }
 
-// Use controlled purposes for real traffic. Free-form owner and contact notes never become prompts.
-export const purposes=['Demo Orbit','a test call','a quick check-in','the project update','project progress',
-  'meeting availability','the meeting','tomorrow’s plan',"tomorrow's plan",'schedule','plans']
 function variables(c,store){
-  check(purposes.some(p=>p.toLowerCase()===c.goal.toLowerCase()),422)
+  verifyCallText(c,store)
   check(/^[\p{L}\p{M} .’'-]{1,60}$/u.test(c.contact) && c.contact.split(/\s+/).length<=5,422)
-  const rows=store.list('fact')
-  let info
-  if(/project|orbit/i.test(c.goal))info=lookup(rows,c,'get_progress',{project:c.goal})
-  else if(/plan/i.test(c.goal))info=lookup(rows,c,'get_plans',{topic:c.goal})
-  else if(/meeting|schedule/i.test(c.goal)){
-    const now=Date.now()
-    info=lookup(rows,c,'check_availability',{start:new Date(now).toISOString(),end:new Date(now+86400000).toISOString()})
-  }
-  return {user_name:c.contact,call_goal:c.goal,approved_context:info?.status||
-    (info?.availability==='busy'?'There is a busy period within the next day.':'No details confirmed. Ask Devansh.')}
+  return {user_name:c.contact,call_goal:c.goal,approved_context:c.approved_context}
 }
 
 function prepare(c,store,e){

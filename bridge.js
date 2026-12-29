@@ -1,3 +1,4 @@
+import {cleanText,setCallText} from './call-text.js'
 import {randomUUID} from 'node:crypto'
 import {field,requireValid as check,lookup,confirmation} from './context.js'
 import {providers,opening} from './providers.js'
@@ -11,7 +12,7 @@ export function brief(b,store){
   check(['sarvam','elevenlabs'].includes(provider))
   const estimate=providers[provider].estimate(duration)
   check(Number.isInteger(cap)&&cap>=estimate && cap<=100)
-  const topic=field(b.topic)
+  const topic=cleanText(b.topic??b.call_goal)
   const c={id:randomUUID(),contact:person.name,person:person.id,revision:person.revision,level:person.level,
     simulated:b.simulated===true,selfTest:b.selfTest===true,language:field(b.language||person.language,30),
     goal:topic,provider,duration,cap,estimate,consent:person.consent,slow:b.slow===true,status:'brief',transcript:[],tasks:[],
@@ -30,6 +31,7 @@ export function brief(b,store){
       c.relevant.push({category:f.category,...info})
     }
   }
+  setCallText(c,b,store)
   return c
 }
 export function current(c,store){

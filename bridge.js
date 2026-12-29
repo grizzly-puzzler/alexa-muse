@@ -7,7 +7,7 @@ export function brief(b,store){
   const matches=people.filter(p=>p.name===b.contact)
   const person=people.find(p=>p.id===b.contact) || (matches.length===1 && matches[0])
   check(person && !person.disabled,403)
-  const {provider='sarvam',duration=180,cap=50}=b
+  const {provider='sarvam',duration=b.simulated===true?180:120,cap=50}=b
   check(['sarvam','elevenlabs'].includes(provider))
   const estimate=providers[provider].estimate(duration)
   check(Number.isInteger(cap)&&cap>=estimate && cap<=100)

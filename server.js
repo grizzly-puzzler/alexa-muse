@@ -215,6 +215,7 @@ async function route(path,b,req) {
     if(c.real){
       const {agent,version,final_agent_variables,interaction_transcript,failure_reason,...display}=c.real
       view.real=display
+      view.transcript=c.transcript.map(([role,line])=>[role,line.replace(/\+?\d[\d ().-]{6,}\d/g,'[number hidden]')])
     }
     return {...view,audit:db.prepare('SELECT event FROM audit WHERE id=? ORDER BY rowid').all(c.id).map(r=>JSON.parse(r.event))}
   })

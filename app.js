@@ -32,7 +32,7 @@ function review(c){
 }
 function record(c){
   return `<section><div class="tag">${c.simulated?'Mock ':''}${esc(c.provider||'Sarvam')} · ${c.status}</div><h2>Transcript</h2>
-  ${c.transcript.map(([name,line])=>`<div class="bubble ${name==='Sarvam'?'me':''}"><b>${esc(name==='Sarvam' && c.provider?c.provider:name)}</b>${esc(line)}</div>`).join('')||'<p>Conversation starts after call approval.</p>'}
+  ${c.transcript.map(([name,line])=>`<div class="bubble ${name==='Sarvam'?'me':''}"><b>${esc(name==='Sarvam' && c.provider?c.provider:name)}</b>${esc(line)}</div>`).join('')||'<p>No transcript recorded.</p>'}
   ${c.summary?`<article><h3>Call summary</h3>${esc(c.summary)}</article>`:''}
   ${c.person?c.audit.filter(e=>e.action==='Tool response').map(e=>`<article><div class="tag">${esc(e.detail.tool)}</div>${esc(JSON.stringify(e.detail.factsShared))}</article>`).join(''):''}
   <details id="log${c.id}"><summary>Audit log · ${c.audit.length} events</summary>
@@ -290,7 +290,7 @@ function startForm(){
     ${flag('delay','Force timeout',false)}${btn('bridge','Prepare brief →')}</section>`
 }
 function briefView(c){
-  return `<section class="hero"><div class="tag">${esc(c.provider)} · ${c.simulated?'Simulation':'Offline preview'}</div>
+  return `<section class="hero"><div class="tag">${esc(c.provider)} · ${c.simulated?'Simulation':c.real?'Real attempt':'Offline preview'}</div>
     <h2>${esc(c.contact)} · ${esc(c.goal)}</h2><p>${esc(c.level)} · ${esc(c.language)} · ${c.duration}s · ${c.estimate}¢ estimate / ${c.cap}¢ cap</p>
     <h3>Must say</h3><p>${esc(c.mustSay.join(' '))}</p><h3>Must avoid</h3><p>${esc(c.mustNotSay.join(' · '))}</p>
     <h3>Approved context</h3>${c.relevant.map(x=>`<p>${esc(Object.values(x).join(' · '))}</p>`).join('')||'Needs confirmation'}

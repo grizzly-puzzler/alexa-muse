@@ -67,7 +67,7 @@ function prepare(c,store,e){
   check(p.consent && phone(p.number) && p.name===c.contact && p.level===c.level,403)
   check(!(config.self||c.selfTest) || p.number===e.SELF_TEST_PHONE_NUMBER,403)
   check(integer(c.duration)&&c.duration<=config.duration && c.estimate<=c.cap,422)
-  const language=/^(hi(-IN)?|hindi)$/i.test(c.language)?'Hindi':'English'
+  const language=/^(hi([-_]IN)?|hindi|हिन्दी|हिंदी)$/i.test(c.language)?'Hindi':'English'
   const agent_variables=variables(c,store)
   const body={app_config:{app_id:e.SARVAM_AGENT_ID,app_version:Number(e.SARVAM_AGENT_VERSION),
     connection_config:{connection_id:e.SARVAM_CONNECTION_ID,agent_phone_number:e.SARVAM_AGENT_PHONE_NUMBER},

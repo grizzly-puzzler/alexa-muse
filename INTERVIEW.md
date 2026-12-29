@@ -2,7 +2,7 @@
 
 ### What works today?
 
-A loopback HTTP service, SQLite storage, local owner dashboard and deterministic text simulator. Real API-shaped requests are constructed in offline adapter tests. There is no live audio, Echo pairing, real outbound provider transport, calendar connector or automatic Muse context sync.
+A loopback HTTP service, SQLite storage, local owner dashboard and deterministic text simulator. The optional Instant Outbound client sends a single paid request only after configuration, owner approval and separate dial confirmation. Mocked HTTP tests verify the contract. See [setup](SARVAM_SETUP.md).
 
 ### Why use short-lived call tokens?
 
@@ -30,7 +30,7 @@ Use authenticated users, encrypted storage, a limited HTTPS gateway, transaction
 
 ### Does saying “call” start a phone call?
 
-No. A manual or push-to-talk transcript becomes a normalized intent. Preview does not persist anything. Creation records a brief. Offline approval stops at approved_offline with no token, provider ID or opening turn. Simulation activates only after the mock session starts. A real activation would require provider evidence and a transport that does not exist here.
+No. A manual or push-to-talk transcript becomes a normalized intent. Preview does not persist anything. Creation records a brief. Offline approval stops at approved_offline with no token, provider ID or opening turn. Simulation activates only after the mock session starts. A separate confirmation can submit to Sarvam. An accepted attempt is recorded as awaiting outcome, never assumed connected.
 
 ### Why separate the laptop from Echo?
 
@@ -38,4 +38,12 @@ A speech engine captures a transcript, an input adapter resolves an intent and t
 
 ### What has been tested?
 
-Synthetic recognition events exercise the adapter, including permission denial. Real microphone permissions, audio quality and speech synthesis require a manual browser check. The browser may process speech remotely. Whisper, Echo pairing, actual Sarvam and ElevenLabs calls, calendar sync and automatic Muse context sync are unconnected.
+Synthetic recognition events exercise the adapter, including permission denial. Real microphone permissions, audio quality and speech synthesis require a manual browser check. The browser may process speech remotely. Whisper, Echo pairing, live ElevenLabs calls, calendar sync and automatic Muse context sync are unconnected.
+
+### How do duplicate requests and uncertain results work?
+
+A one-use review nonce and persisted reservation precede the request. The app blocks concurrent pending calls and counts attempts over 24 hours. A timeout or crash can leave delivery uncertain. The app never resubmits automatically. This reduces duplicates but cannot guarantee exactly-once external delivery. One owner must reconcile ambiguous results in Sarvam before unlocking.
+
+### What is still unverified?
+
+The local transport and callback handler were tested with synthetic data, including restart and duplicate delivery. No paid call was made. Actual provider acceptance, greeting, language, duration, cost and public callback delivery remain unverified. A path secret is a bearer credential. Final transcripts require a restricted HTTPS relay. The hosted agent cannot ask local Muse questions in real time. Echo pairing, calendar sync and automatic context sync are still separate future work.

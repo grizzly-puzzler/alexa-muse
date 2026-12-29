@@ -17,4 +17,10 @@ Echo pairing, telephony, live voices, calendar feeds and automatic Muse updates 
 
 Typing, laptop speech and the future Echo adapter all use the parser in input.js. It looks up an enabled contact and asks you to clarify uncertain matches. Try typing “Call Demo Finch about Demo Orbit” on Dashboard. Preview shows what the server would use. Create saves a brief. Approve is a separate decision.
 
-The microphone runs for one command after you press Talk. Browser speech may use the browser vendor’s servers. A future local Whisper engine could provide the same transcript. Speech output reads the returned confirmation when unmuted. Echo pairing, live provider calls, calendar and automatic Muse sync and local Whisper remain disconnected.
+The microphone runs for one command after you press Talk. Browser speech may use the browser vendor’s servers. A future local Whisper engine could provide the same transcript. Speech output reads the returned confirmation when unmuted. Echo pairing, live ElevenLabs calling, calendar sync, automatic Muse context sync and local Whisper remain disconnected.
+
+## One real call, three decisions
+
+Create a brief to save the plan. Approve it to record your decision locally. Only a separate **Place real call** confirmation can spend credits. It requires the [private Sarvam setup](SARVAM_SETUP.md), a consented destination and an enabled switch. Self-test mode checks that the number is yours.
+
+The server writes a reservation first. It sends one request to Sarvam and saves the receipt. The agent runs on Sarvam using its committed instructions and three small inputs. Live conversations cannot reach local Muse. A receipt cannot tell us whether somebody answered. Without a hosted webhook relay, check Sarvam and mark the outcome manually. If the network drops, do not retry. Check the provider first.

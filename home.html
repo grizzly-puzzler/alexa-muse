@@ -5,19 +5,30 @@
 <title>Muse · Calls</title><link rel="stylesheet" href="/style.css"><script type="module" src="/home.js"></script>
 </head>
 <body class="home">
-<header><nav><strong><i>❋</i> Muse</strong><a href="/advanced">Advanced ↗</a></nav></header>
+<header><nav><strong><i aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M4 14v4m6-10v16m6-21v26m6-19v12m6-9v6" /></svg></i>Muse</strong><a class="active" aria-current="page" href="/">Home</a><a href="/advanced">Advanced</a><a href="/simulator">Simulator</a><a href="/contacts">Contacts</a><a href="/context">Context</a><small>Local workspace</small></nav></header>
 <main>
-<p id="status"></p>
 <section class="composer">
-<div class="row"><h1>Who should I call?</h1><button id="talk" aria-pressed="false">● Talk</button></div>
-<label for="command">Say or type a command</label>
-<textarea id="command" rows="2" maxlength="400" placeholder="Call Mom about dinner tomorrow"></textarea>
-<p id="mic">Speech may send audio to your browser vendor. Typing stays local until you call.</p>
-<details id="optional"><summary>Approved context for this call</summary>
-<label>Optional · leave blank for suggestions<textarea id="context" rows="2" maxlength="500"></textarea></label></details>
-<label><input type="checkbox" id="live"> Allow live lookups for this call</label>
-<button id="preview">Preview call →</button>
+<div class="banner">
+<svg id="wave" aria-hidden="true" viewBox="0 0 700 245" preserveAspectRatio="none"><defs><linearGradient id="ribbon"><stop stop-color="#56eccd" stop-opacity="0"/><stop offset=".36" stop-color="#45dfc0"/><stop offset=".74" stop-color="#cefc87"/><stop offset="1" stop-color="#26cbb5"/></linearGradient></defs></svg>
+<div class="intro"><div class="tag">Voice assistant</div><h1>Who should I call?</h1>
+<button id="talk" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg><span id="talkLabel">Talk to Muse</span></button>
+<p id="mic">Your browser may process voice input online.</p></div></div>
+<div class="compose-body">
+<div class="command-line">
+<label for="command" class="visually-hidden">Call command</label>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2q2 4 6 6l2-3 5 2v4q0 2-3 2C10 20 4 14 3 6q0-3 2-3Z"/></svg>
+<input id="command" autocomplete="off" maxlength="400" placeholder="Call Mom about dinner tomorrow">
+<button id="preview">Preview call <span aria-hidden="true">→</span></button>
+</div>
+<div class="options"><details id="optional"><summary>Approved context</summary>
+<label>Leave blank for suggestions<textarea id="context" rows="2" maxlength="500" placeholder="Add only details this person may hear"></textarea></label></details>
+<label class="switch"><input type="checkbox" id="live">Live lookups</label></div>
 <div id="message" role="status"></div><div id="review"></div>
-</section>
-<h2>Recent calls</h2><div id="history"></div>
+</div></section>
+<div class="overview">
+<div><div class="row heading"><h2>Recent calls</h2><input id="filter" type="search" aria-label="Search calls" placeholder="Search calls" hidden></div>
+<div id="history"></div></div>
+<aside><div class="row heading"><h2>Call settings</h2><a href="/advanced">Advanced ↗</a></div>
+<section id="status" aria-label="Call settings">Checking settings…</section></aside>
+</div>
 </main></body></html>

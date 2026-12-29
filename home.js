@@ -31,17 +31,47 @@ function card(c){
   </section>`
 }
 function notify(message){$('message').textContent=message}
+let calls=[],lastData='',lastStatus=''
+function historyView(){
+  const term=$('filter').value.trim().toLowerCase()
+  const html=calls.filter(c=>(c.contact+' '+c.topic).toLowerCase().includes(term)).map(card).join('')||
+    (term?'<section class="empty">No matching calls</section>':'<section class="empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.4 7M3 5v6h6M12 7v5l3 2"/></svg><h3>No calls yet</h3><p>Preview a call above or <a href="/simulator">try the simulator</a>.</p></section>')
+  if(last===html)return
+  const open=[...$('history').querySelectorAll('details[open]')].map(d=>d.id)
+  $('history').innerHTML=last=html
+  for(const id of open)if($(id))$(id).open=true
+}
+$('filter').oninput=historyView
+$('command').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.isComposing&&!e.repeat&&!$('preview').hidden)preview()
+}
+// Draw once. The curves are decorative and never sample microphone audio.
+for(let i=0;i<68;i++){
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+  const t=i/67
+  path.setAttribute('d','M0 138 C135 '+(195-156*t)+' 165 '+(60+185*t)+' 290 '+(150-75*t)+
+    ' S450 '+(-154+550*t)+' 565 '+(119+51*t)+' S705 '+(15+112*t)+' 760 85')
+  path.setAttribute('opacity',.32+.52*Math.pow(Math.cos(t*Math.PI),2))
+  $('wave').append(path)
+}
 async function refresh(){
   if(reading)return
   reading=true
   try{
     const s=await api('home')
-    $('status').textContent=['Sarvam '+(s.ready?'ready':'not ready'),'Calling '+(s.enabled?'on':'off'),'Self-test '+(s.self?'on':'off'),s.today+' calls today'].join('   ·   ')
-    const html=s.calls.map(card).join('')||'<section class="empty">Preview a call above to get started.</section>'
-    if(last!==html){
-      const open=[...$('history').querySelectorAll('details[open]')].map(d=>d.id)
-      $('history').innerHTML=last=html
-      for(const id of open)if($(id))$(id).open=true
+    const status=[
+      ['Real calling',s.enabled?'On':'Off',s.enabled?'warn':''],
+      ['Sarvam',s.ready?'Configured':'Setup needed',s.ready?'ok':''],
+      ['Self-test only',s.self?'Yes':'No',''],
+      ['Calls today',s.today,'']
+    ].map(([label,value,tone])=>'<div>'+label+'<b class="'+tone+'">'+value+'</b></div>').join('')
+    if(status!==lastStatus)$('status').innerHTML=lastStatus=status
+    const data=JSON.stringify(s.calls)
+    if(data!==lastData){
+      lastData=data
+      calls=s.calls
+      $('filter').hidden=!calls.length
+      historyView()
     }
   }catch(e){notify(e.message)}finally{reading=false}
 }
@@ -92,7 +122,7 @@ async function preview(choice){
       ${r.matched?.length?'<p>Matched · '+r.matched.map(esc).join(' · ')+'</p>':''}
       <p>${esc(r.warning)} ${r.updated?'Updated '+new Date(r.updated).toLocaleString():''}</p>
       <div class="row"><b>${r.duration} seconds max · est. ₹${esc(r.maxINR)} max</b>
-      <button id="call" ${r.reason?'disabled':''}>Call now</button></div><p>${esc(r.reason)}</p></article>`
+      <button id="call" ${r.reason?'disabled':''}>Call now</button></div><p class="reason">${esc(r.reason)}</p></article>`
     const edit=$('edit'),call=$('call')
     edit.oninput=()=>{
       version++
@@ -105,7 +135,7 @@ async function preview(choice){
       if(placing||version!==v||edit.value!==r.context)return
       placing=true
       version++
-      call.disabled=edit.disabled=$('command').disabled=$('context').disabled=$('talk').disabled=true
+      call.disabled=edit.disabled=$('live').disabled=$('command').disabled=$('context').disabled=$('talk').disabled=true
       call.textContent='Calling…'
       try{
         $('live').checked=false
@@ -116,7 +146,7 @@ async function preview(choice){
       }catch(error){clear();notify(error.message+' Check recent calls before trying again.')}
       finally{
         placing=false
-        $('command').disabled=$('context').disabled=false
+        $('live').disabled=$('command').disabled=$('context').disabled=false
         $('talk').disabled=!Recognition
         await refresh()
       }
@@ -131,7 +161,7 @@ $('talk').onclick=async()=>{
   clear()
   listening=true
   $('command').readOnly=true
-  $('talk').textContent='Stop listening'
+  $('talkLabel').textContent='Stop listening'
   $('talk').setAttribute('aria-pressed','true')
   const timer=setTimeout(()=>laptop.stop(),15000)
   try{
@@ -143,10 +173,18 @@ $('talk').onclick=async()=>{
     clearTimeout(timer)
     listening=false
     $('command').readOnly=false
-    $('talk').textContent='● Talk'
+    $('talkLabel').textContent='Talk to Muse'
     $('talk').setAttribute('aria-pressed','false')
   }
   await preview()
 }
 await refresh()
-setInterval(()=>{if(!document.hidden&&sessionStorage.owner)refresh()},3000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+function scheduleRefresh(){
+  const active=calls.some(c=>c.status==='calling'||(c.refresh&&Date.now()-c.started<180000))
+  setTimeout(async()=>{
+    if(!document.hidden&&sessionStorage.owner)await refresh()
+    scheduleRefresh()
+  },active?3000:15000)
+}
+scheduleRefresh()

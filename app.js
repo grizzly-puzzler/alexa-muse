@@ -67,6 +67,10 @@ function sarvamPanel(all){
   return `<section class="line"><div class="row"><h2>Sarvam · Real calling</h2><b>${mode}</b></div>
     <p>${s.ready?'Configuration present':'Missing or invalid settings'} · ${used} / ${s.limit} attempts in 24h · ${s.duration}s maximum</p>
     <p>Context pack · ${packStatus()}</p>
+    ${lib.live?`<details><summary>Live context · ${lib.live.configured?'Configured':'Not configured'} · ${lib.live.count} eligible excerpts</summary>
+    <p>Public URL ${lib.live.url?'configured':'missing or invalid'} · Embeddings ${esc(lib.live.embeddings)} · Indexed ${localTime(lib.live.indexed)}</p>
+    <p>Recent lookups · time, match ID and processing time</p>
+    ${attempts.flatMap(c=>c.audit||[]).filter(e=>e.action==='Live context').sort((a,b)=>b.at.localeCompare(a.at)).slice(0,10).map(e=>'<p>'+localTime(e.at)+' · '+(e.detail.found?'Found '+esc(e.detail.item):'No match')+' · '+e.detail.ms+' ms</p>').join('')||'No lookups yet'}</details>`:''}
     <p>Latest call · ${esc(attempts.sort((a,b)=>b.real.started-a.real.started)[0]?.real.diagnostic||'No real calls yet')}</p>
     ${open?'<p>Another real call is blocked pending the previous outcome.</p>':''}
     <details id="config"><summary>Configuration and example goals</summary>

@@ -1,4 +1,5 @@
 import {validatePack} from './pack.js'
+import {liveContext} from './live.js'
 import {recent,diagnostic} from './analytics.js'
 import {verifyCallText} from './call-text.js'
 import {library} from './context.js'
@@ -81,7 +82,9 @@ function prune(){
     }
   }
 }
-const outbound=instant({runs,store,log,
+const live=liveContext({store,log,env:process.env.MUSE_TEST_DB?{}:process.env})
+if(live.configured)live.server.listen(Number(process.env.CONTEXT_TOOL_PORT||4318),'127.0.0.1')
+const outbound=instant({runs,store,log,live,
   persist:c=>db.prepare("UPDATE calls SET doc=json_set(doc,'$.real.analytics',json(?)) WHERE id=?").run(JSON.stringify(c.real.analytics),c.id),
   env:process.env.MUSE_TEST_DB?{...process.env,REAL_CALLING_ENABLED:'false'}:process.env})
 prune()
@@ -209,10 +212,10 @@ async function route(path,b,req) {
   if(path==='/quick/preview')return outbound.preview(b)
   if(path==='/quick/confirm')return outbound.confirm(b)
   if(path==='/pack'){
-    if(b.items!==undefined)store.replacePack(validatePack(b.items))
+    if(b.items!==undefined){store.replacePack(validatePack(b.items));live.rebuild()}
     return {items:store.list('pack').map(({id,...row})=>row)}
   }
-  if(path==='/library')return {...store.manage(path,b),warnings,days,sarvam:outbound.status(),
+  if(path==='/library')return {...store.manage(path,b),warnings,days,sarvam:outbound.status(),live:live.status(),
     imported:store.list('imported')[0]?.at,
     pack:store.list('pack').map(({type,title,start,end,updated_at,expires_at,private:hidden})=>
       ({type,title,start,end,updated_at,expires_at,hidden}))}

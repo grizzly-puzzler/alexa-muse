@@ -38,8 +38,12 @@ The server prepares an ephemeral preview. Consent and a matching self-test numbe
 
 ## How does Muse know what to share?
 
-You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics and freshness. Open-ended questions can suggest screened event excerpts or titles from the next seven days for any consented contact. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
+You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics and freshness. Open-ended questions can suggest screened event excerpts or titles from the next seven days for any consented contact. Missing data means Devansh must confirm. The default agent variables are user_name, call_goal and approved_context. An opted-in Home call adds an opaque context_session. The owner sees the exact context before dialling.
 
 ## How are results recovered?
 
 The attempt ID enables bounded read-only Analytics checks and a separate interaction transcript lookup. The same record can receive a webhook. A connected call does not mean Devansh accepted a request. Recent calls shows reported duration, outcome_summary, follow_up_needed and commitment_requested when available. Missing evidence stays pending. The HTTP behavior is tested with mocks. Hosted output extraction, actual timing and billing require separate verification.
+
+### Trace a live lookup offline
+
+Run `node --test live.test.js`. Follow the synthetic Home preview into the mocked Instant Outbound payload, then the loopback POST and audit event. Compare a New Year question, an unrelated question and a repeat. Replace the pack or change the contact revision to see why authorization is rechecked. Try comparing the 50, 100 and 500 row timings. The HTTP benchmark includes authentication and the SQLite contact check with a mock audit sink. Neither benchmark predicts public network latency.

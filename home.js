@@ -60,6 +60,7 @@ function clear(){
 }
 $('command').oninput=()=>{selected=null;adapter=typed;clear()}
 $('context').oninput=clear
+$('live').onchange=clear
 async function preview(choice){
   if(placing||listening)return
   clear()
@@ -80,13 +81,14 @@ async function preview(choice){
     }
     const {contact,topic}=parsed.intent
     selected=contact
-    const r=await api('quick/preview',{contact,topic,context:$('context').value})
+    const r=await api('quick/preview',{contact,topic,context:$('context').value,live:$('live').checked})
     if(v!==version)return
     $('optional').open=false
     $('preview').hidden=true
     $('review').innerHTML=`<article><div class="tag">${r.self?'Self-test':r.reason?'Preview':'Trusted contact'} · ${esc(r.language)}</div>
       <h2>${esc(r.contact)} · ${esc(r.destination)}</h2><p>${esc(r.goal)}</p>
       <label>Exact context to share<textarea id="edit" rows="4" maxlength="500">${esc(r.context)}</textarea></label>
+      ${r.live?'<b>Up to 3 live lookups · '+r.live.scope.map(esc).join(', ')+'</b><ul>'+r.live.items.map(i=>'<li>'+esc(i.text)+'</li>').join('')+'</ul>':'<p>Live lookups off</p>'}
       ${r.matched?.length?'<p>Matched · '+r.matched.map(esc).join(' · ')+'</p>':''}
       <p>${esc(r.warning)} ${r.updated?'Updated '+new Date(r.updated).toLocaleString():''}</p>
       <div class="row"><b>${r.duration} seconds max · est. ₹${esc(r.maxINR)} max</b>
@@ -106,6 +108,7 @@ async function preview(choice){
       call.disabled=edit.disabled=$('command').disabled=$('context').disabled=$('talk').disabled=true
       call.textContent='Calling…'
       try{
+        $('live').checked=false
         await api('quick/confirm',{nonce:r.nonce,confirmed:true})
         $('command').value=$('context').value=''
         selected=null
@@ -118,7 +121,7 @@ async function preview(choice){
         await refresh()
       }
     }
-  }catch(error){if(v===version)notify(error.message)}
+  }catch(error){if(v===version)notify(error.message+($('live').checked?' Check live tool setup, contact eligibility and matching excerpts in Advanced.':''))}
 }
 $('preview').onclick=()=>preview()
 $('talk').disabled=!Recognition

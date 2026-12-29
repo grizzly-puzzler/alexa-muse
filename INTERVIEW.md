@@ -63,8 +63,12 @@ The server prepares an ephemeral preview. Consent and a matching self-test numbe
 
 ## How does Muse know what to share?
 
-You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics and freshness. A screened excerpt or title can be suggested to any consented contact. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
+You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics and freshness. A screened excerpt or title can be suggested to any consented contact. Missing data means Devansh must confirm. The default agent variables are user_name, call_goal and approved_context. An opted-in Home call adds an opaque context_session. The owner sees the exact context before dialling.
 
 ## How are results recovered?
 
 The attempt ID enables bounded read-only Analytics checks and a separate interaction transcript lookup. The same record can receive a webhook. A connected call does not mean Devansh accepted a request. Recent calls shows reported duration, outcome_summary, follow_up_needed and commitment_requested when available. Missing evidence stays pending. The HTTP behavior is tested with mocks. Hosted output extraction, actual timing and billing require separate verification.
+
+### Why does live retrieval use an in-memory index?
+
+The pack is limited to 500 items. Token counts and schedule boundaries are prepared once. Each call has a reviewed candidate set, a short expiry and a three-request budget. BM25-style ranking and interval overlap run before optional semantic search. This keeps clear matches independent of model startup and avoids a hosted vector service. A missed match or conflict should lead to owner confirmation. The offline benchmark measures local work and excludes the hosted agent, network tunnel and speech latency.

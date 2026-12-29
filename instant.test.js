@@ -125,6 +125,20 @@ test('callback secret, shape, correlation, final variables and deduplication',as
   assert.equal(events.length,3)
 })
 
+test('interaction IDs allow bounded slash-separated segments only',async()=>{
+  const {c,service,env}=fixture(async()=>Response.json({attempt_id:attempt}))
+  env.SARVAM_WEBHOOK_PUBLIC_URL='https://relay.example.org/endpoint'
+  await service.place(c,service.review(c).nonce)
+  const interaction_id='20250920/1ae056a30013510b66a6a0'
+  for(const value of ['','/abc','a/','a//b','a/../b','a/%2e%2e/b','a\\b','a b','a\nb','a\0b','a/'+'x'.repeat(159),123]){
+    assert.throws(()=>service.webhook({...callback(),interaction_id:value}),{status:400})
+  }
+  assert.throws(()=>service.webhook({...callback(),attempt_id:interaction_id}),{status:400})
+  assert.throws(()=>service.webhook({...callback(),app_id:interaction_id}),{status:400})
+  service.webhook({...callback(),interaction_id})
+  assert.equal(c.real.interaction_id,interaction_id)
+})
+
 test('loopback HTTP approval, explicit confirmation, persistence and callback handling with injected fetch',async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'muse-fixture-'))
   const env={...process.env,...config(),PORT:'19441',MUSE_TEST_DB:'',MUSE_ADAPTER:'mock',

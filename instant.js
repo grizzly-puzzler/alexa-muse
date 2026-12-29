@@ -6,6 +6,7 @@ import {opening} from './providers.js'
 
 const phone=x=>typeof x==='string' && /^\+[1-9]\d{7,14}$/.test(x)
 const identifier=x=>typeof x==='string' && /^[\w-]{1,160}$/.test(x)
+const interactionId=x=>typeof x==='string' && x.length<=160 && x.split('/').every(identifier)
 const integer=x=>/^\d+$/.test(x)&&Number.isSafeInteger(Number(x))&&Number(x)>0
 const mask=n=>'•••• '+n.slice(-4)
 const outcomes=['connected','no_answer','busy','failed']
@@ -91,7 +92,7 @@ function payload(b){
   check(identifier(b?.attempt_id)&&outcomes.includes(b.status)&&identifier(b.app_id)&&Number.isSafeInteger(b.app_version)&&b.app_version>0)
   check(['v2v','whatsapp'].includes(channel?.channel_type)&&identifier(channel.channel_provider)&&phone(channel.agent_phone_number))
   check(b.duration==null || (Number.isFinite(b.duration)&&b.duration>=0))
-  check(b.interaction_id==null || identifier(b.interaction_id))
+  check(b.interaction_id==null || interactionId(b.interaction_id))
   check(b.failure_reason==null || typeof b.failure_reason==='string')
   check(b.final_agent_variables==null || (typeof b.final_agent_variables==='object'&&!Array.isArray(b.final_agent_variables)))
   check(b.interaction_transcript==null || (Array.isArray(b.interaction_transcript) &&

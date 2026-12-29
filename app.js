@@ -6,12 +6,14 @@ if(location.hash){
   history.replaceState(null,'',location.pathname)
 }
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const managing=['/contacts','/context'].includes(location.pathname)
+let lib,editing='',calls=[]
 let previous='',busy=false,selected=sessionStorage.selected
 async function api(path,data={},token){
   const response=await fetch('/'+path,{method:'POST',headers:{
     'Content-Type':'application/json',...(path.startsWith('tool/')?{Authorization:'Bearer '+token}:{'X-Owner':sessionStorage.owner||''})
   },body:JSON.stringify(data)})
-  if(!response.ok) throw Error(response.status===403?'Access expired. Open the latest link printed by npm start.':'Request declined. Check the fields and current call status.')
+  if(!response.ok) throw Error(response.status===403?'Access denied. Check the owner link, consent and call expiry.':'Request declined. Check the fields and current call status.')
   return response.json()
 }
 const btn=(action,text,id='',cls='')=>`<button class="${cls}" data-action="${action}" data-id="${id}">${text}</button>`
@@ -23,26 +25,29 @@ function review(c){
   <div class="row">${btn('approveAnswer','Approve & release',c.id)}${btn('reject','Reject',c.id,'alt')}</div></section>`
 }
 function record(c){
-  return `<section><div class="tag">${c.simulated?'Mock Sarvam':'Sarvam'} · ${c.status}</div><h2>Transcript</h2>
-  ${c.transcript.map(([name,line])=>`<div class="bubble ${name==='Sarvam'?'me':''}"><b>${esc(name)}</b>${esc(line)}</div>`).join('')||'<p>Conversation starts after call approval.</p>'}
+  return `<section><div class="tag">${c.simulated?'Mock ':''}${esc(c.provider||'Sarvam')} · ${c.status}</div><h2>Transcript</h2>
+  ${c.transcript.map(([name,line])=>`<div class="bubble ${name==='Sarvam'?'me':''}"><b>${esc(name==='Sarvam' && c.provider?c.provider:name)}</b>${esc(line)}</div>`).join('')||'<p>Conversation starts after call approval.</p>'}
   ${c.summary?`<article><h3>Call summary</h3>${esc(c.summary)}</article>`:''}
+  ${c.person?c.audit.filter(e=>e.action==='Tool response').map(e=>`<article><div class="tag">${esc(e.detail.tool)}</div>${esc(JSON.stringify(e.detail.factsShared))}</article>`).join(''):''}
   <details id="log${c.id}"><summary>Audit log · ${c.audit.length} events</summary>
   ${c.audit.map(e=>`<article><time>${new Date(e.at).toLocaleString()}</time><br><b>${esc(e.action)}</b><pre>${esc(JSON.stringify(e.detail,null,2))}</pre></article>`).join('')}</details></section>`
 }
 function dashboard(all){
   const pending=all.filter(c=>c.status==='review')
-  const follow=all.filter(c=>c.followUp)
+  const follow=all.filter(c=>c.followUp&&!c.tasks)
   return `<div class="row"><div><h1>Call dashboard</h1>Review Muse answers before Sarvam speaks.</div><a class="btn" href="/simulator">＋ Simulate call</a></div>
   <div class="grid"><div><h2>Pending questions · ${pending.length}</h2>
   ${pending.map(review).join('')||'<section class="empty"><span>✓</span><h3>All caught up</h3><p>New answers will appear here for approval.</p></section>'}
-  <section><h2>Call history · ${all.length}</h2>${all.map(c=>`<details id="history${c.id}"><summary>${esc(c.contact)} · ${c.status} · ${new Date(c.audit[0].at).toLocaleString()}</summary>${record(c)}</details>`).join('')||'<p>No calls yet.</p>'}</section></div>
-  <section><h2>Follow-ups · ${follow.length}</h2>${follow.map(c=>`<article><div class="tag">${c.followUp.reason} · ${c.simulated?'Simulation':'Live'}</div><b>${esc(c.contact)}</b><p>${esc(c.question)}</p></article>`).join('')||'<p>No outstanding questions for Devansh.</p>'}</section></div>`
+  ${all.filter(c=>c.person&&c.status==='brief').map(briefView).join('')}<section><h2>Call history · ${all.length}</h2>${all.map(c=>`<details id="history${c.id}"><summary>${esc(c.contact)} · ${c.status} · ${new Date(c.audit[0].at).toLocaleString()}</summary>${c.person?briefView(c):''}${record(c)}</details>`).join('')||'<p>No calls yet.</p>'}</section></div>
+  <section><h2>Follow-ups · ${follow.length+all.flatMap(c=>c.tasks||[]).filter(t=>t.status==='pending').length}</h2>${tasks(all)}${follow.map(c=>`<article><div class="tag">${c.followUp.reason} · ${c.simulated?'Simulation':'Live'}</div><b>${esc(c.contact)}</b><p>${esc(c.question)}</p></article>`).join('')||(tasks(all)?'':'<p>No outstanding questions for Devansh.</p>')}</section></div>`
 }
 function simulator(c){
   let step=''
-  if(!c) step=`<section><div class="tag">01 / Echo intent</div><h2>Start a test call</h2>
-    <label>Contact<input id="contact" value="Aisha" maxlength="80"></label>
-    <label>Voice command<input id="intent" value="Call Aisha to confirm our meeting." maxlength="300"></label>
+  if(c?.person && c.status==='brief')step=briefView(c)
+  else if(c?.person && c.status==='active' && !c.lookup)step=`<section><h2>Explore the brief</h2><p>Ask about the schedule, plans and project progress.</p>${btn('conversation','Run conversation',c.id)}</section>`
+  else if(!c) step=startForm()+`<section><div class="tag">01 / Echo intent</div><h2>Quick meeting test</h2>
+    <label>Contact<input id="contact" value="Demo Finch" maxlength="80"></label>
+    <label>Voice command<input id="intent" value="Call Demo Finch to confirm our meeting." maxlength="300"></label>
     <label>Calendar entry<input id="meeting" value="Thursday at 3 PM" maxlength="100"></label>
     ${flag('slow','Simulate a Muse timeout',false)}${btn('intent','Generate call brief →')}</section>`
   else if(c.status==='brief') step=`<section><div class="tag">02 / Call brief</div><h2>${esc(c.contact)}</h2><p>${esc(c.intent)}</p>Meeting · ${esc(c.meeting)}
@@ -55,12 +60,18 @@ function simulator(c){
   else if(c.status==='waiting') step='<section>Waiting for Muse…</section>'
   else if(c.status==='review') step=review(c)
   else step=`<section class="hero"><h2>${c.followUp?'Follow-up created':c.status==='expired'?'Call expired':'Answer released'}</h2><p>${esc(c.answer||'Start a fresh call.')}</p><a href="/">View dashboard →</a></section>`
+  if(c?.person && c.status==='complete'){
+    step+=`<section><h2>Can we commit to a deadline?</h2>${c.tasks.length?'<p>Sent to owner review. Nothing confirmed.</p>':btn('commitment','Request follow-up',c.id)}
+    <label>Another question<textarea id="question">Can Devansh review this request?</textarea></label>${btn('ask','Ask Muse again',c.id)}</section>`
+  }
   return `<div class="row"><div><h1>Call simulator</h1>Mock devices only · No outgoing calls</div>${c?btn('reset','New simulation'):''}</div>
     <div class="grid"><div>${step}</div>${c?record(c):'<section class="hero"><div class="tag">Simulation guide</div><h2>From intent to transcript</h2><p>1 &nbsp; Review the call brief and permissions.</p><p>2 &nbsp; Let Sarvam check the meeting time.</p><p>3 &nbsp; Escalate a change request to Muse.</p><p>4 &nbsp; Edit or reject the reply and inspect the audit log.</p></section>'}</div>`
 }
 async function refresh(){
-  const all=await api('state')
-  const html=sim?simulator(all.find(c=>c.id===selected && c.simulated)):dashboard(all)
+  lib??=await api('library')
+  if($('privacy')) $('privacy').textContent=lib.warnings.join(' · ')
+  const all=calls=managing?[]:await api('state')
+  const html=managing?manager():sim?simulator(all.find(c=>c.id===selected && c.simulated)):dashboard(all)
   if(html===previous)return
   const open=[...document.querySelectorAll('details[open]')].map(d=>d.id)
   const fields=[...document.querySelectorAll('textarea,input')].map(f=>[f.id,f.value,f.checked])
@@ -79,6 +90,34 @@ document.addEventListener('click',async e=>{
   $('notice').textContent=''
   try{
     switch(action){
+      case 'edit':case 'save':case 'remove':case 'import':case 'export':case 'retention':
+        await manage(action,id);break
+      case 'bridge':{
+        const c=await api('intents/call',{contact:$('person').value,topic:$('topic').value,instructions:$('instructions').value,
+          simulated:true,slow:$('delay').checked,provider:$('provider').value,duration:Number($('duration').value),cap:Number($('cap').value)})
+        sessionStorage.selected=selected=c.id
+        break
+      }
+      case 'begin':
+        sessionStorage[id]=(await api('approve',{id})).token
+        sessionStorage.selected=selected=id
+        break
+      case 'conversation':{
+        const topic=calls.find(c=>c.id===id).goal
+        const now=Date.now()
+        await api('tool/get_schedule',{id,start:new Date(now).toISOString(),end:new Date(now+86400000).toISOString()},sessionStorage[id])
+        await api('tool/get_plans',{id,topic},sessionStorage[id])
+        await api('tool/get_progress',{id,project:topic},sessionStorage[id])
+        break
+      }
+      case 'commitment':
+        await api('tool/create_pending_followup',{id,action:'Review deadline',details:'Can we commit to a deadline?'},sessionStorage[id])
+        break
+      case 'approved':case 'rejected':{
+        const [call,task]=id.split(':')
+        await api('task',{id:call,task,decision:action})
+        break
+      }
       case 'reset': selected='';sessionStorage.selected='';break
       case 'intent': {
         const result=await api('intent',{contact:$('contact').value,intent:$('intent').value,meeting:$('meeting').value,slow:$('slow').checked})
@@ -88,10 +127,94 @@ document.addEventListener('click',async e=>{
       case 'approve': sessionStorage[id]=(await api('approve',{id,shareTime:$('share').checked,review:$('review').checked})).token;break
       case 'lookup': await api('tool/lookup',{id},sessionStorage[id]);break
       case 'ask': e.target.textContent='Waiting for Muse…';await api('tool/ask_muse',{id,question:$('question').value},sessionStorage[id]);break
-      default:await api('decide',{id,action:action==='reject'?'reject':'approve',answer:$('draft'+id).value})
+      default:await api('decide',{id,round:calls.find(c=>c.id===id)?.round,action:action==='reject'?'reject':'approve',answer:$('draft'+id).value})
     }
   }catch(error){show(error);if(action==='ask')e.target.textContent='Ask Muse'}
   finally{busy=false;e.target.disabled=false;await refresh().catch(show)}
 })
 await refresh().catch(show)
-setInterval(()=>{if(!busy && sessionStorage.owner)refresh().catch(show)},1500)
+setInterval(()=>{if(!managing && !busy && sessionStorage.owner)refresh().catch(show)},1500)
+function options(items,value){
+  return items.map(x=>`<option ${x===value?'selected':''}>${esc(x)}</option>`).join('')
+}
+function input(key,label,value=''){
+  return `<label>${label}<input id="${key}" value="${esc(value)}"></label>`
+}
+function pick(key,label,items,value){
+  return `<label>${label}<select id="${key}">${options(items,value)}</select></label>`
+}
+function manager(){
+  const people=location.pathname==='/contacts'
+  const list=people?lib.contacts:lib.facts
+  const r=list.find(x=>x.id===editing)||{}
+  const noun=people?'contact':'fact'
+  const form=people?
+    input('name','Name',r.name)+input('number','E.164 number · private, optional',r.number)+
+    input('language','Language',r.language||'en')+input('relationship','Relationship · private',r.relationship)+
+    pick('level','Sharing level',lib.levels,r.level||'public')+input('notes','Approved notes · owner only',r.notes)+
+    flag('consent','Consented to AI calls',!!r.consent)+flag('disabled','Disabled',!!r.disabled):
+    pick('category','Category',lib.categories,r.category)+input('title','Topic or title · private',r.title)+
+    input('details','Details · private',r.details)+input('source','Source · private',r.source)+
+    pick('phrase','Approved status · schedule must use Busy',lib.phrases,r.phrase)+
+    input('start','Schedule start · ISO date and time',r.start)+input('end','Schedule end · ISO date and time',r.end)+
+    input('expiry','Optional expiry · ISO date and time',r.expiry)+
+    flag('private','Private · block all tools',r.private!==false)+
+    '<h3>Allowed audiences</h3>'+lib.levels.map(l=>flag(l,l,!!r.visibility?.includes(l))).join('')
+  return `<h1>${people?'Contacts':'Context library'}</h1><p>${people?'Consent and sharing rules apply per contact.':'Only approved statuses and permitted times can leave this library.'}</p>
+    <div class="grid"><div><section><div class="row"><h2>${list.length} records</h2>${btn('edit','＋ New '+noun)}</div>
+    ${list.map(x=>`<article><div class="tag">${people?(x.disabled?'Disabled':x.consent?'Consent recorded':'Simulation only'):x.private?'Private':esc(x.category)}</div>
+      <h3>${esc(x.name||x.title)}</h3>${people?esc(x.level+' · '+x.language):esc(x.phrase+' · '+x.visibility.join(', '))+'<p>Updated '+esc(x.updated)+'</p>'}
+      <div>${btn('edit','Edit',x.id)} ${btn('remove','Delete',x.id,'alt')}</div></article>`).join('')}</section>
+    ${people?'':`<section><h2>Context JSON</h2><p>Includes private fields. Import updates matching IDs.</p>${btn('export','Export JSON')}<input type="file" id="file" accept=".json">${btn('import','Import JSON')}</section>`}
+    <section><h2>Retention</h2><p>Older calls, follow-ups, transcripts and audit records are permanently removed.</p>${input('days','Keep days · 1 to 365',lib.days)}${btn('retention','Apply retention')}</section></div>
+    <section><h2>${r.id?'Edit':'Add'} ${noun}</h2>${form}${btn('save','Save '+noun,r.id)}</section></div>`
+}
+async function manage(action,id){
+  const people=location.pathname==='/contacts'
+  const kind=people?'contact':'fact'
+  if(action==='edit') editing=id
+  if(action==='save'){
+    const keys=people?['name','number','language','relationship','level','notes']:['category','title','details','source','phrase','start','end','expiry']
+    const values=Object.fromEntries(keys.map(k=>[k,$(k).value]))
+    await api(kind,{id,...values,...(people?{consent:$('consent').checked,disabled:$('disabled').checked}:
+      {private:$('private').checked,visibility:lib.levels.filter(x=>$(x).checked)})})
+    editing=''
+  }
+  if(action==='remove' && confirm('Delete this record?')){await api(kind,{id,remove:true});editing=''}
+  if(action==='retention' && confirm('Permanently remove calls older than this limit?'))await api('retention',{days:Number($('days').value)})
+  if(action==='export'){
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(lib.facts,null,2)],{type:'application/json'}))
+    a.download='muse-context.json'
+    a.click()
+    URL.revokeObjectURL(a.href)
+    return
+  }
+  if(action==='import'){
+    const facts=JSON.parse(await $('file').files[0].text())
+    await api('import',{facts})
+    editing=''
+  }
+  lib=await api('library')
+  previous=''
+  $('view').innerHTML=''
+}
+function startForm(){
+  return `<section class="hero"><div class="tag">Context-aware simulation</div><h2>Plan a conversation</h2>
+    <label>Contact<select id="person">${lib.contacts.filter(p=>!p.disabled).map(p=>`<option value="${p.id}">${esc(p.name)} · ${p.level} · ${p.consent?'consented':'simulation only'}</option>`).join('')}</select></label>
+    ${input('topic','Topic','Demo Orbit')}${input('instructions','Optional instructions')}
+    ${pick('provider','Voice provider · mocked',['sarvam','elevenlabs'])}
+    <div class="row">${input('duration','Maximum seconds',180)}${input('cap','Budget · US cents',50)}</div>
+    ${flag('delay','Force timeout',false)}${btn('bridge','Prepare brief →')}</section>`
+}
+function briefView(c){
+  return `<section class="hero"><div class="tag">${esc(c.provider)} · ${c.simulated?'Simulation':'Offline preview'}</div>
+    <h2>${esc(c.contact)} · ${esc(c.goal)}</h2><p>${esc(c.level)} · ${esc(c.language)} · ${c.duration}s · ${c.estimate}¢ estimate / ${c.cap}¢ cap</p>
+    <h3>Must say</h3><p>${esc(c.mustSay.join(' '))}</p><h3>Must avoid</h3><p>${esc(c.mustNotSay.join(' · '))}</p>
+    <h3>Approved context</h3>${c.relevant.map(x=>`<p>${esc(Object.values(x).join(' · '))}</p>`).join('')||'Needs confirmation'}
+    ${c.status==='brief'?btn('begin','Approve brief',c.id):''}</section>`
+}
+function tasks(all){
+  return all.flatMap(c=>(c.tasks||[]).filter(t=>t.status==='pending').map(t=>`<article><b>${esc(c.contact)} · ${esc(t.action)}</b>
+    <p>${esc(t.details)}</p>${btn('approved','Approve follow-up',c.id+':'+t.id)} ${btn('rejected','Reject',c.id+':'+t.id,'alt')}</article>`)).join('')
+}

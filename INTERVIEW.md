@@ -27,3 +27,15 @@ They exercise HTTP and SQLite state transitions, simulator handlers with a small
 ### What would you change for deployment?
 
 Use authenticated users, encrypted storage, a limited HTTPS gateway, transactional outbox and idempotent call dispatch, per-provider spending and hangup enforcement, verified consent history, key rotation, immutable audit storage and a tested deletion policy. Replace polling and in-memory call maps before scaling to multiple workers.
+
+### Does saying “call” start a phone call?
+
+No. A manual or push-to-talk transcript becomes a normalized intent. Preview does not persist anything. Creation records a brief. Offline approval stops at approved_offline with no token, provider ID or opening turn. Simulation activates only after the mock session starts. A real activation would require provider evidence and a transport that does not exist here.
+
+### Why separate the laptop from Echo?
+
+A speech engine captures a transcript, an input adapter resolves an intent and the backend owns authorization. The Echo stub shares the parser and has no paired hardware. A future local handler will submit the same request and return only confirmed responses to the speaker. GadgetMuseAdapter remains separate for escalations.
+
+### What has been tested?
+
+Synthetic recognition events exercise the adapter, including permission denial. Real microphone permissions, audio quality and speech synthesis require a manual browser check. The browser may process speech remotely. Whisper, Echo pairing, actual Sarvam and ElevenLabs calls, calendar sync and automatic Muse context sync are unconnected.

@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto'
 import {LaptopVoiceAdapter,ManualInputAdapter,EchoVoiceAdapter,BrowserSpeechToText,LocalSpeechToText,parseCommand} from './input.js'
 import {GadgetMuseAdapter} from './muse.js'
 import {providers,opening} from './providers.js'
+import {mountTalk} from './talk.js'
 
 const roster=['Demo Finch','Demo Fly','Dad'].map(name=>({name,id:randomUUID()}))
 const command='Call Demo Finch about Demo Orbit'
@@ -94,4 +95,40 @@ test('preview is read only, creation is separate, offline approval cannot start 
   assert.deepEqual(stored.transcript,[])
   await post('tool/get_contact_context',{id},403)
   await post('approve',{id},409)
+})
+
+test('typed dashboard without speech APIs previews first and only creates on request',async t=>{
+  const elements={}
+  const root={
+    querySelector(selector){
+      return elements[selector]??={replaceChildren(){this.child=null},append(child){this.child=child}}
+    },
+    querySelectorAll(){return []},
+    addEventListener(name,fn){this[name]=fn}
+  }
+  globalThis.window={}
+  globalThis.document={createElement:()=>({})}
+  t.after(()=>{delete globalThis.window;delete globalThis.document})
+  const actions=[]
+  const api=async(path,data)=>{
+    actions.push(path)
+    if(path==='library')return {contacts:roster}
+    assert.equal(data.contact,roster[0].id)
+    if(path==='intents/preview')return {contact:'Demo Finch',goal:data.topic,relevant:[],preview:'fixture'}
+    assert.equal(data.preview,'fixture')
+    return {confirmation:'Brief prepared.'}
+  }
+  mountTalk(root,api,async()=>actions.push('refresh'))
+  assert.equal(elements['#listen'].disabled,true)
+  elements['#command'].value=command
+  await elements['#preview'].onclick()
+  assert.deepEqual(actions,['library','intents/preview'])
+  const stale=elements['#proposal'].child
+  root.input({target:elements['#command']})
+  await stale.onclick()
+  assert.equal(actions.length,2)
+  await elements['#preview'].onclick()
+  await elements['#proposal'].child.onclick()
+  assert.deepEqual(actions.slice(-2),['intents/call','refresh'])
+  assert.match(elements['#feedback'].textContent,/No call was placed/)
 })

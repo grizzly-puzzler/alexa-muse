@@ -28,9 +28,9 @@ export class MockMuseAdapter extends MuseAdapter {
 
 export class GadgetMuseAdapter extends MuseAdapter {
   async answer(question, context, permissions, signal) {
-    if (process.env.GADGET_PAIRED !== 'true') throw new Error('Unpaired')
+    if (process.env.GADGET_PAIRED !== 'true' || process.env.GADGET_ALLOW_ARGV !== 'true') throw new Error('Unpaired')
     // Confirm the positional message and plain stdout contract on the paired SDK.
-    const payload = JSON.stringify({question, context, permissions})
+    const payload = JSON.stringify({question})
     const {stdout} = await promisify(execFile)(process.env.MUSEGADGET_BIN || 'musegadget',
       ['send-user-msg','--wait',payload], {signal, windowsHide:true, maxBuffer:16384})
     return stdout.trim()

@@ -1,0 +1,109 @@
+import {randomUUID} from 'node:crypto'
+
+export const levels=['family','close_friend','friend','work','public']
+export const categories=['schedule','plans','deadlines','travel','progress','general']
+export const phrases=['Busy','Available for discussion','Draft in progress','Under review','Planning underway','No update yet']
+export const confirmation={needsConfirmation:true,message:'Needs Devansh confirmation.'}
+export function requireValid(value,status=400){
+  if(!value) throw Object.assign(Error('Invalid input'),{status})
+}
+export function field(value,max=300){
+  requireValid(typeof value==='string' && value.trim() && value.length<=max)
+  return value.trim()
+}
+export function contact(input){
+  const {name,number='',language='en',relationship='',level='public',notes=''}=input
+  requireValid(levels.includes(level) && typeof number==='string' && (!number || /^\+[1-9]\d{7,14}$/.test(number)))
+  requireValid(typeof notes==='string' && notes.length<=2000 && typeof relationship==='string' && relationship.length<=80)
+  return {name:field(name,80),number,language:field(language,30),relationship,level,notes,
+    consent:input.consent===true,disabled:input.disabled===true,revision:randomUUID()}
+}
+function date(v){
+  requireValid(typeof v==='string' && Number.isFinite(Date.parse(v)))
+  return new Date(v).toISOString()
+}
+export function fact(input,imported=false){
+  const {category,title,details,source,visibility,phrase,expiry,start,end}=input
+  requireValid(categories.includes(category) && Array.isArray(visibility) && visibility.every(x=>levels.includes(x)))
+  requireValid(phrases.includes(phrase) && (category!=='schedule' || phrase==='Busy'))
+  const updated=imported?date(input.updated):new Date().toISOString()
+  requireValid(Date.parse(updated)<=Date.now())
+  const row={category,title:field(title),details:field(details,2000),source:field(source),visibility,
+    phrase,updated,expiry:expiry?date(expiry):'',private:input.private!==false,revision:randomUUID()}
+  if(category==='schedule'){
+    row.start=date(start)
+    row.end=date(end)
+    requireValid(row.start<row.end)
+  }
+  return row
+}
+export function library(db){
+  db.exec('CREATE TABLE IF NOT EXISTS library(kind TEXT,id TEXT PRIMARY KEY,doc TEXT)')
+  function list(kind){
+    return db.prepare('SELECT id,doc FROM library WHERE kind=?').all(kind).map(r=>({...JSON.parse(r.doc),id:r.id}))
+  }
+  function save(kind,row,id=randomUUID()){
+    requireValid(typeof id==='string' && (!db.prepare('SELECT kind FROM library WHERE id=?').get(id) ||
+      db.prepare('SELECT kind FROM library WHERE id=?').get(id).kind===kind))
+    db.prepare('INSERT OR REPLACE INTO library VALUES (?,?,?)').run(kind,id,JSON.stringify(row))
+    return id
+  }
+  if(!list('seed').length){
+    db.exec('BEGIN')
+    save('seed',{})
+    save('contact',contact({name:'Demo Finch',level:'close_friend',relationship:'Fictional demo'}))
+    for(const [category,phrase] of [['schedule','Busy'],['plans','Planning underway'],['progress','Draft in progress']]){
+      save('fact',fact({category,title:'Demo Orbit',details:'Fictional example',source:'Demo',visibility:levels,
+        private:false,phrase,start:new Date(Date.now()+3600000).toISOString(),end:new Date(Date.now()+7200000).toISOString()}))
+    }
+    db.exec('COMMIT')
+  }
+  function manage(path,b){
+    if(path==='/library')return {contacts:list('contact'),facts:list('fact'),levels,categories,phrases}
+    if(path==='/import'){
+      requireValid(Array.isArray(b.facts) && b.facts.length<=500)
+      const rows=b.facts.map(x=>[fact(x,true),x.id])
+      db.exec('BEGIN')
+      try{
+        for(const [row,id] of rows){
+          if(id)requireValid(/^[a-f0-9-]{36}$/.test(id))
+          save('fact',row,id)
+        }
+        db.exec('COMMIT')
+      }catch(e){db.exec('ROLLBACK');throw e}
+      return {count:rows.length}
+    }
+    const kind=path.slice(1)
+    requireValid(['fact','contact'].includes(kind))
+    if(b.id)requireValid(list(kind).some(r=>r.id===b.id),404)
+    if(b.remove){
+      requireValid(b.id)
+      db.prepare('DELETE FROM library WHERE id=? AND kind=?').run(b.id,kind)
+      return {}
+    }
+    return {id:save(kind,kind==='contact'?contact(b):fact(b),b.id||undefined)}
+  }
+  return {list,manage}
+}
+
+// Only controlled vocabulary leaves the library. Never copy free text from a record.
+export function lookup(rows,c,name,b){
+  if(name==='get_contact_context')return {level:c.level}
+  const schedule=['get_schedule','check_availability'].includes(name)
+  const close=['family','close_friend'].includes(c.level)
+  if(!schedule && !close)return confirmation
+  const allowed=rows.filter(r=>!r.private && r.visibility.includes(c.level) &&
+    c.approvedFacts?.includes(r.revision) && Date.now()-Date.parse(r.updated)<30*86400000 &&
+    (!r.expiry || Date.parse(r.expiry)>Date.now()))
+  if(schedule){
+    const start=date(b.start),end=date(b.end)
+    requireValid(start<end && Date.parse(end)-Date.parse(start)<=86400000)
+    const hits=allowed.filter(r=>r.category==='schedule' && r.start<end && r.end>start)
+    if(!hits.length)return confirmation
+    if(!close || name==='check_availability')return {availability:'busy'}
+    return {availability:'busy',start:hits[0].start,end:hits[0].end}
+  }
+  const query=field(name==='get_progress'?b.project:b.topic).toLowerCase()
+  const match=allowed.find(r=>r.category===(name==='get_progress'?'progress':'plans') && r.title.toLowerCase()===query)
+  return match?{status:match.phrase}:confirmation
+}

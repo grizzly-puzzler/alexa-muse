@@ -127,7 +127,14 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     c.real={...plan.review,started:Date.now(),agent:env.SARVAM_AGENT_ID,version:Number(env.SARVAM_AGENT_VERSION)}
     c.status='dialling'
     delete c.message
-    log(c,'Owner confirmed real call',plan.review)
+    try{
+      log(c,'Owner confirmed real call',plan.review)
+    }catch(error){
+      delete c.real
+      c.status='approved_offline'
+      c.message='Could not reserve this attempt. Check outstanding calls.'
+      throw error
+    }
     const controller=new AbortController()
     let timer
     try{

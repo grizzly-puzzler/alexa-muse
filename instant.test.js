@@ -1,0 +1,176 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID,randomBytes} from 'node:crypto'
+import {instant,configuration,authenticateHook} from './instant.js'
+import {brief} from './bridge.js'
+import {contact,library} from './context.js'
+import {DatabaseSync} from 'node:sqlite'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {mkdtempSync,unlinkSync,rmdirSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+
+// Synthetic, non-routable NANP fixtures. No outbound request goes to the network.
+const number='+'+'1'+'0000000000'
+const agent='+'+'1'+'0000000001'
+const attempt=randomUUID()
+const secret=randomBytes(32).toString('hex')
+function config(){
+  return {SARVAM_API_KEY:randomUUID(),SARVAM_ORG_ID:'fixture',SARVAM_WORKSPACE_ID:'desk',
+    SARVAM_AGENT_ID:'demo',SARVAM_AGENT_VERSION:'2',SARVAM_CONNECTION_ID:'test',SARVAM_AGENT_PHONE_NUMBER:agent,
+    REAL_CALLING_ENABLED:'true',SELF_TEST_PHONE_NUMBER:number,SARVAM_WEBHOOK_SECRET:secret}
+}
+function fixture(transport=async()=>Response.json({attempt_id:randomUUID()})){
+  const env=config(),runs=new Map(),events=[]
+  const store=library(new DatabaseSync(':memory:'))
+  const person=contact({name:'Demo Caller',number,consent:true,level:'close_friend',notes:'hidden note'})
+  const {id}=store.manage('/contact',person)
+  function approved(){
+    const c=brief({contact:id,topic:'Demo Orbit',language:'hi',duration:120},store)
+    Object.assign(c,{approved:true,status:'approved_offline'})
+    runs.set(c.id,c)
+    return c
+  }
+  const c=approved()
+  const service=instant({env,runs,store,transport,timeout:100,log:(c,event,info)=>events.push({event,info})})
+  return {env,c,service,events,runs,approved,store,person}
+}
+function callback(){
+  return {attempt_id:attempt,status:'connected',channel_info:{channel_type:'v2v',channel_provider:'fixture',agent_phone_number:agent},
+    app_id:'demo',app_version:2,duration:12.5,interaction_id:randomUUID(),failure_reason:null,
+    final_agent_variables:{result:'done'},interaction_transcript:[{role:'agent',en_text:'Hello'}]}
+}
+test('fail closed on missing settings, disabled calling, destination, duration and consent',()=>{
+  assert.equal(configuration({}).enabled,false)
+  assert.equal(configuration({}).self,true)
+  for(const override of [{SARVAM_AGENT_ID:''},{REAL_CALLING_ENABLED:'false'},{SELF_TEST_PHONE_NUMBER:agent},
+    {MAX_CALL_DURATION_SECONDS:'60'},{SARVAM_WEBHOOK_PUBLIC_URL:'http://localhost'},{SARVAM_AGENT_VERSION:'0'}]){
+    const {env,c,service}=fixture()
+    Object.assign(env,override)
+    assert.throws(()=>service.review(c))
+  }
+  for(const override of [{consent:false},{number:''},{disabled:true}]){
+    const {store,person,c,service}=fixture()
+    store.manage('/contact',{...person,...override,id:c.person})
+    c.revision=store.list('contact').find(p=>p.id===c.person).revision
+    assert.throws(()=>service.review(c))
+  }
+  for(const change of [{simulated:true},{provider:'elevenlabs'},{approved:false},{goal:'private messages'}]){
+    const {c,service}=fixture()
+    assert.throws(()=>service.review({...c,...change}))
+  }
+})
+test('Instant Outbound wire shape, masking, no retries, duplicate and daily protection',async()=>{
+  const sent=[]
+  const {c,service,events,approved,env}=fixture(async(url,options)=>{
+    sent.push({url,options})
+    return Response.json({attempt_id:attempt})
+  })
+  env.MAX_REAL_CALLS_PER_DAY='1'
+  const view=service.review(c)
+  assert.equal(view.maxINR,'9.20')
+  const pending=service.place(c,view.nonce)
+  await assert.rejects(service.place(c,view.nonce))
+  const next=approved()
+  assert.throws(()=>service.review(next))
+  await pending
+  assert.equal(c.real.attempt_id,attempt)
+  assert.equal(c.status,'awaiting_outcome')
+  assert.equal(sent.length,1)
+  const {url,options}=sent[0], body=JSON.parse(options.body)
+  assert.equal(url,'https://apps.sarvam.ai/api/outbounds/v1/orgs/fixture/workspaces/desk/outbounds')
+  assert.equal(options.headers['X-API-Key'],env.SARVAM_API_KEY)
+  assert.equal(options.redirect,'error')
+  assert.equal(body.user_config.user_phone_number,number)
+  assert.equal(body.webhook_config,undefined)
+  assert.deepEqual(body.app_config.agent_variables,{user_name:'Demo Caller',call_goal:'Demo Orbit',approved_context:'Draft in progress'})
+  assert.match(body.app_config.app_overrides.initial_bot_message,/AI assistant.*Devansh Garg/)
+  assert.equal(body.app_config.app_overrides.initial_language_name,'Hindi')
+  for(const value of [number,agent,secret,env.SARVAM_API_KEY,'hidden note'])
+    assert.ok(!JSON.stringify([view,service.status(),events]).includes(value))
+  service.manual(c,'busy')
+  assert.throws(()=>service.review(next),{status:429})
+})
+test('timeout, missing attempt and server errors stay unknown and block other calls',async()=>{
+  for(const response of [()=>new Promise(()=>{}),()=>Response.json({}),()=>new Response('',{status:503})]){
+    const {c,service,approved}=fixture(response)
+    await service.place(c,service.review(c).nonce)
+    assert.equal(c.status,'outcome_unknown')
+    const other=approved()
+    assert.throws(()=>service.review(other))
+    service.manual(c,'unknown')
+    assert.throws(()=>service.review(c))
+    assert.ok(service.review(other))
+  }
+})
+test('callback secret, shape, correlation, final variables and deduplication',async()=>{
+  assert.throws(()=>authenticateHook('bad',secret),{status:401})
+  const {c,service,env,events}=fixture(async(_,options)=>{
+    assert.deepEqual(JSON.parse(options.body).webhook_config,{url:env.SARVAM_WEBHOOK_PUBLIC_URL,metadata:{local_call_id:c.id}})
+    return Response.json({attempt_id:attempt})
+  })
+  env.SARVAM_WEBHOOK_PUBLIC_URL='https://relay.example.org/endpoint'
+  await service.place(c,service.review(c).nonce)
+  for(const override of [{attempt_id:randomUUID()},{status:'invalid'},{interaction_transcript:[{}]},{duration:-1}]){
+    assert.throws(()=>service.webhook({...callback(),...override}))
+  }
+  const data=callback()
+  service.webhook(data)
+  assert.deepEqual(c.transcript,[['agent','Hello']])
+  assert.equal(c.real.duration,12.5)
+  assert.deepEqual(c.real.final_agent_variables,data.final_agent_variables)
+  assert.equal(c.real.interaction_id,data.interaction_id)
+  assert.ok(service.webhook(data).duplicate)
+  assert.equal(events.length,3)
+})
+
+test('loopback HTTP approval, explicit confirmation, persistence and callback handling with injected fetch',async t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'muse-fixture-'))
+  const env={...process.env,...config(),PORT:'19441',MUSE_TEST_DB:'',MUSE_ADAPTER:'mock',
+    SARVAM_WEBHOOK_PUBLIC_URL:'https://relay.example.org/endpoint'}
+  const code=`globalThis.fetch=async()=>Response.json({attempt_id:'${attempt}'});await import('${new URL('./server.js',import.meta.url).href}')`
+  let child,owner,url
+  async function start(){
+    child=spawn(process.execPath,['--input-type=module','-e',code],{cwd,env})
+    const [line]=await once(child.stdout,'data')
+    ;[url,owner]=line.toString().trim().replace(/^Open /,'').split('#')
+  }
+  async function stop(){
+    const exit=once(child,'exit')
+    child.kill()
+    await exit
+  }
+  t.after(async()=>{
+    if(child.exitCode==null && !child.killed)await stop()
+    for(const file of ['muse.sqlite','open.html'])unlinkSync(join(cwd,'data',file))
+    rmdirSync(join(cwd,'data'))
+    rmdirSync(cwd)
+  })
+  await start()
+  async function post(path,data={},status=200){
+    const r=await fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json',
+      ...(path.startsWith('webhooks')?{}:{'X-Owner':owner})},body:JSON.stringify(data)})
+    assert.equal(r.status,status)
+    return r.json()
+  }
+  const p=await post('contact',{name:'Demo Caller',consent:true,number})
+  const {id}=await post('intents/call',{contact:p.id,topic:'Demo Orbit',duration:120})
+  await post('real/review',{id},409)
+  assert.equal((await post('approve',{id})).status,'approved_offline')
+  const {nonce}=await post('real/review',{id})
+  await post('real/place',{id,nonce},400)
+  await post('real/place',{id,nonce,confirm:true})
+  await post('real/place',{id,nonce,confirm:true},409)
+  await stop()
+  await start()
+  assert.equal((await post('state'))[0].real.attempt_id,attempt)
+  const path='webhooks/sarvam/'+secret
+  await post('webhooks/sarvam/bad',callback(),401)
+  await post(path,{...callback(),attempt_id:randomUUID()},404)
+  await post(path,{},400)
+  await post(path,{text:'a'.repeat(513000)},413)
+  await post(path,callback())
+  assert.ok((await post(path,callback())).duplicate)
+  assert.deepEqual((await post('state'))[0].transcript,[['agent','Hello']])
+})

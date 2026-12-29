@@ -38,6 +38,25 @@ function record(c){
   <details id="log${c.id}"><summary>Audit log · ${c.audit.length} events</summary>
   ${c.audit.map(e=>`<article><time>${new Date(e.at).toLocaleString()}</time><br><b>${esc(e.action)}</b><pre>${esc(JSON.stringify(e.detail,null,2))}</pre></article>`).join('')}</details></section>`
 }
+function confirmDial(r){
+  const dialog=document.createElement('dialog')
+  dialog.setAttribute('aria-label','Confirm paid Sarvam call')
+  dialog.innerHTML=`<form method="dialog">
+    <div class="tag">Paid outbound · ${r.self?'Self-test only':'Live calling'}</div>
+    <h2>Place real call?</h2>
+    <p>${esc(r.provider)} · ${esc(r.destination)} · ${esc(r.language)}</p>
+    <h3>Goal</h3><p>${esc(r.goal)}</p>
+    <h3>Approved context</h3><p>${esc(r.context)}</p>
+    <h3>Estimated maximum ₹${esc(r.maxINR)} · ${r.duration} seconds</h3>
+    <label><input type="checkbox" required> I verified that the committed agent discloses its AI identity and Sarvam’s call limit is at most ${r.duration} seconds.</label>
+    <div class="row"><button value="cancel" formnovalidate autofocus>Cancel</button>
+    <button value="place" class="alt">Place real call</button></div></form>`
+  document.body.append(dialog)
+  return new Promise(resolve=>{
+    dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue==='place')}
+    dialog.showModal()
+  })
+}
 function sarvamPanel(all){
   const s=lib.sarvam
   if(!s)return ''
@@ -132,11 +151,7 @@ document.addEventListener('click',async e=>{
     switch(action){
       case 'reviewReal':{
         const r=await api('real/review',{id})
-        const ok=confirm(['Place real call?',r.provider+' · '+r.destination+' · '+r.language,
-          'Self-test only: '+(r.self?'Yes':'No'),'Goal: '+r.goal,'Approved context: '+r.context,
-          'Estimated maximum ₹'+r.maxINR+' · '+r.duration+' seconds',
-          'Confirm the committed agent discloses AI identity and its Sarvam duration limit is no higher than this cap.',
-          'OK sends one paid request now. Cancel to leave this undialled.'].join('\n'))
+        const ok=await confirmDial(r)
         if(ok){
           try{await api('real/place',{id,nonce:r.nonce,confirm:true})}
           catch(error){throw Error(error.message+' Verify the attempt in Sarvam. Do not retry.')}
@@ -216,7 +231,7 @@ function manager(){
   const r=list.find(x=>x.id===editing)||{}
   const noun=people?'contact':'fact'
   const form=people?
-    input('name','Name',r.name)+input('number','E.164 number · private, optional',r.number)+
+    input('name','Name',r.name)+`<label>E.164 number · private, optional<input type="password" autocomplete="off" id="number" value="${esc(r.number||'')}"></label>`+
     input('language','Language',r.language||'en')+input('relationship','Relationship · private',r.relationship)+
     pick('level','Sharing level',lib.levels,r.level||'public')+input('notes','Approved notes · owner only',r.notes)+
     flag('consent','Consented to AI calls',!!r.consent)+flag('disabled','Disabled',!!r.disabled):

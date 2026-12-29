@@ -58,6 +58,9 @@ footer.warning{background:#fff3db;color:#754916;padding:12px 18px;border-radius:
 .talk .hint{font-size:13px}
 .line{margin-top:22px;border-left:4px solid #6443d1}
 .line code{font-size:12px;overflow-wrap:anywhere}
+dialog{max-width:min(480px,92vw);border:0;border-radius:22px;padding:28px;color:#24203a;box-shadow:0 30px 90px #18132b40}
+dialog::backdrop{background:#16132e99;backdrop-filter:blur(4px)}
+dialog label{font-weight:500;line-height:1.6}
 .line details .row{border-bottom:1px solid #eee;padding:8px 0;font-size:13px}
 .talk .settings{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
 .settings input,.settings select{height:44px}

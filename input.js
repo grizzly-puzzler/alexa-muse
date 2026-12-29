@@ -10,6 +10,7 @@ function near(a,b){
 }
 
 export function parseCommand(text,people,settings={},selectedId){
+  if(typeof text!=='string'||/[\p{C}\p{Zl}\p{Zp}]/u.test(text))return {clarify:'Use a single line without control characters.',choices:[]}
   const command=text.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
   const parts=command.match(/^(?:prepare a call to|call)\s+(.*?)\s+about\s+(.+)$/i)
   if(!parts)return {clarify:'Include a name and topic, for example “Call Demo Finch about Demo Orbit”.',choices:[]}
@@ -21,9 +22,9 @@ export function parseCommand(text,people,settings={},selectedId){
   const person=selectedId?matches.find(p=>p.id===selectedId):matches.length===1?matches[0]:null
   if(!person)return {clarify:matches.length?'Which contact did you mean?':'No matching contact. Edit the name or add a contact first.',
     choices:matches.map(({id,name,level})=>({id,name,level}))}
-  const {provider='sarvam',duration=180,cap=50,simulated=false}=settings
+  const {provider='sarvam',duration=120,cap=50,simulated=false}=settings
   return {intent:{contact:person.id,topic:parts[2].trim(),language:person.language||'en',
-    provider,duration,cap,simulated:simulated===true}}
+    provider,duration,cap,simulated:simulated===true,approved_context:settings.approved_context??settings.approvedContext}}
 }
 
 export class ManualInputAdapter {

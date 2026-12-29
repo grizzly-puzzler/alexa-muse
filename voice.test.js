@@ -114,14 +114,17 @@ test('typed dashboard without speech APIs previews first and only creates on req
     actions.push(path)
     if(path==='library')return {contacts:roster}
     assert.equal(data.contact,roster[0].id)
-    if(path==='intents/preview')return {contact:'Demo Finch',goal:data.topic,relevant:[],preview:'fixture'}
+    assert.equal(data.approved_context,'Dinner is planned for 7 pm.')
+    if(path==='intents/preview')return {contact:'Demo Finch',goal:data.topic,approved_context:data.approved_context,relevant:[],preview:'fixture'}
     assert.equal(data.preview,'fixture')
     return {confirmation:'Brief prepared.'}
   }
   mountTalk(root,api,async()=>actions.push('refresh'))
   assert.equal(elements['#listen'].disabled,true)
   elements['#command'].value=command
+  root.querySelector('#approvedContext').value='Dinner is planned for 7 pm.'
   await elements['#preview'].onclick()
+  assert.match(elements['#proposal'].textContent,/Dinner is planned for 7 pm/)
   assert.deepEqual(actions,['library','intents/preview'])
   const stale=elements['#proposal'].child
   root.input({target:elements['#command']})
@@ -131,4 +134,5 @@ test('typed dashboard without speech APIs previews first and only creates on req
   await elements['#proposal'].child.onclick()
   assert.deepEqual(actions.slice(-2),['intents/call','refresh'])
   assert.match(elements['#feedback'].textContent,/No call was placed/)
+  assert.equal(elements['#approvedContext'].value,'No details confirmed. Ask Devansh.')
 })

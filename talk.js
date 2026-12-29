@@ -13,7 +13,10 @@ export function mountTalk(root,api,refresh){
     <p id="mic" role="status"></p>
     <p class="hint">Browser recognition may send audio to your browser vendor. Type instead to keep your command local.</p>
     <label>Transcript or typed command
-    <textarea id="command" rows="2" maxlength="400" placeholder="Call Demo Finch about Demo Orbit"></textarea></label>
+    <textarea id="command" rows="2" maxlength="400" placeholder="Call Demo Caller about dinner tomorrow"></textarea></label>
+    <label>Approved context for this call
+      <textarea id="approvedContext" rows="2" maxlength="500">No details confirmed. Ask Devansh.</textarea></label>
+    <p class="hint">Only include facts this contact may hear. Use one line, without instructions, private details, links or codes.</p>
     <div class="settings">
       <label>Mode<select id="mode"><option value="offline">Offline brief</option><option value="simulation">Simulation</option></select></label>
       <label>Provider<select id="voiceProvider"><option value="sarvam">Sarvam</option><option value="elevenlabs">ElevenLabs</option></select></label>
@@ -101,7 +104,7 @@ export function mountTalk(root,api,refresh){
       const {contacts}=await api('library')
       if(version!==revision)return
       const result=source.normalize(command.value,contacts,{
-        provider:el('voiceProvider').value,duration:Number(el('seconds').value),
+        approved_context:el('approvedContext').value,provider:el('voiceProvider').value,duration:Number(el('seconds').value),
         cap:Number(el('budget').value),simulated:el('mode').value==='simulation'
       },id)
       if(!result.intent){
@@ -114,7 +117,7 @@ export function mountTalk(root,api,refresh){
       const context=p.relevant.map(f=>Object.values(f).join(' · ')).join('\n')||'Needs confirmation'
       proposal.textContent=[p.contact+' — '+p.goal,p.provider+' · '+p.duration+'s · '+p.estimate+'¢ estimate / '+p.cap+'¢ cap',
         p.level+' · '+(p.consent?'Consent recorded':'No consent · simulation only for approval'),
-        'Approved context',context].join('\n')
+        'Approved context for this call',p.approved_context,'Local tool facts · separate from the outbound message',context].join('\n')
       button(proposal,'Create '+(p.simulated?'simulation':'offline')+' brief',async()=>{
         if(saving || version!==revision)return
         saving=true
@@ -132,6 +135,7 @@ export function mountTalk(root,api,refresh){
         }
         if(!saved)return
         clear()
+        el('approvedContext').value='No details confirmed. Ask Devansh.'
         feedback.textContent=saved.confirmation+' No call was placed.'
         if(canSpeak&&!el('mute').checked){
           try{speech.speak(new SpeechSynthesisUtterance(saved.confirmation))}catch{feedback.textContent+=' Speech output unavailable.'}

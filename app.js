@@ -13,10 +13,10 @@ async function api(path,data={},token){
   const response=await fetch('/'+path,{method:'POST',headers:{
     'Content-Type':'application/json',...(path.startsWith('tool/')?{Authorization:'Bearer '+token}:{'X-Owner':sessionStorage.owner||''})
   },body:JSON.stringify(data)})
+  if(response.status===422)throw Error('Use a safe, single-line goal (3–160 characters) and context (up to 500). Exclude private data, links, numbers and instructions that override safety. Check the display name and duration cap.')
   if(!response.ok && path.startsWith('real/'))throw Error(({
     403:'Check the owner link, enabled settings, consent and exact self-test destination.',
     409:'Check outstanding attempts, call status and confirmation expiry before continuing.',
-    422:'Check the supported goal, contact display name and configured duration cap.',
     429:'The rolling 24-hour attempt limit has been reached.'
   })[response.status]||'Check call history and Sarvam before taking any further action.')
   if(!response.ok) throw Error(response.status===403?'Access denied. Check the owner link, consent and call expiry.':'Request declined. Check the fields and current call status.')
@@ -46,7 +46,7 @@ function confirmDial(r){
     <h2>Place real call?</h2>
     <p>${esc(r.provider)} · ${esc(r.destination)} · ${esc(r.language)}</p>
     <h3>Goal</h3><p>${esc(r.goal)}</p>
-    <h3>Approved context</h3><p>${esc(r.context)}</p>
+    <h3>Approved context for this call</h3><p>${esc(r.context)}</p>
     <h3>Estimated maximum ₹${esc(r.maxINR)} · ${r.duration} seconds</h3>
     <label><input type="checkbox" required> I verified that the committed agent discloses its AI identity and Sarvam’s call limit is at most ${r.duration} seconds.</label>
     <div class="row"><button value="cancel" formnovalidate autofocus>Cancel</button>
@@ -67,11 +67,11 @@ function sarvamPanel(all){
   return `<section class="line"><div class="row"><h2>Sarvam · Real calling</h2><b>${mode}</b></div>
     <p>${s.ready?'Configuration present':'Missing or invalid settings'} · ${used} / ${s.limit} attempts in 24h · ${s.duration}s maximum</p>
     ${open?'<p>Another real call is blocked pending the previous outcome.</p>':''}
-    <details id="config"><summary>Configuration and supported goals</summary>
+    <details id="config"><summary>Configuration and example goals</summary>
     ${Object.entries(s.checks).map(([k,v])=>`<div class="row"><code>${esc(k)}</code><b>${v?'Configured':'Missing or invalid'}</b></div>`).join('')}
     <p>${s.hook?'Callback configured — verify delivery in Sarvam.':'Optional webhook absent. Check transcripts in Sarvam.'}</p>
-    <p>Supported real goals · ${s.purposes.map(esc).join(' · ')}</p></details></section>
-    ${all.filter(c=>c.status==='approved_offline'&&c.provider==='sarvam').map(c=>`<section>
+    <p>Custom topics supported. Examples · ${s.purposes.map(esc).join(' · ')}</p></details></section>
+    ${all.filter(c=>c.status==='approved_offline'&&c.provider==='sarvam'&&c.briefText).map(c=>`<section>
     <div class="tag">Approved · Not dialled</div><h3>${esc(c.contact)} · ${esc(c.goal)}</h3>
     ${s.enabled&&s.ready&&!open&&used<s.limit?btn('reviewReal','Review real call',c.id):'<p>Real dialling unavailable. Check settings and outstanding attempts.</p>'}</section>`).join('')}
     ${attempts.map(c=>`<section><div class="tag">Sarvam · ${esc((c.real.status||c.status).replaceAll('_',' '))}</div>
@@ -167,7 +167,7 @@ document.addEventListener('click',async e=>{
       case 'edit':case 'save':case 'remove':case 'import':case 'export':case 'retention':
         await manage(action,id);break
       case 'bridge':{
-        const c=await api('intents/call',{contact:$('person').value,topic:$('topic').value,instructions:$('instructions').value,
+        const c=await api('intents/call',{contact:$('person').value,topic:$('topic').value,approved_context:$('manualContext')?.value,instructions:$('instructions').value,
           simulated:true,slow:$('delay').checked,provider:$('provider').value,duration:Number($('duration').value),cap:Number($('cap').value)})
         sessionStorage.selected=selected=c.id
         break
@@ -284,7 +284,7 @@ async function manage(action,id){
 function startForm(){
   return `<section class="hero"><div class="tag">Context-aware simulation</div><h2>Plan a conversation</h2>
     <label>Contact<select id="person">${lib.contacts.filter(p=>!p.disabled).map(p=>`<option value="${p.id}">${esc(p.name)} · ${p.level} · ${p.consent?'consented':'simulation only'}</option>`).join('')}</select></label>
-    ${input('topic','Topic','Demo Orbit')}${input('instructions','Optional instructions')}
+    ${input('topic','Topic','Demo Orbit')}<label>Approved context for this call<textarea rows="2" id="manualContext" maxlength="500">No details confirmed. Ask Devansh.</textarea></label>${input('instructions','Optional instructions')}
     ${pick('provider','Voice provider · mocked',['sarvam','elevenlabs'])}
     <div class="row">${input('duration','Maximum seconds',180)}${input('cap','Budget · US cents',50)}</div>
     ${flag('delay','Force timeout',false)}${btn('bridge','Prepare brief →')}</section>`
@@ -293,10 +293,11 @@ function briefView(c){
   return `<section class="hero"><div class="tag">${esc(c.provider)} · ${c.simulated?'Simulation':c.real?'Real attempt':'Offline preview'}</div>
     <h2>${esc(c.contact)} · ${esc(c.goal)}</h2><p>${esc(c.level)} · ${esc(c.language)} · ${c.duration}s · ${c.estimate}¢ estimate / ${c.cap}¢ cap</p>
     <h3>Must say</h3><p>${esc(c.mustSay.join(' '))}</p><h3>Must avoid</h3><p>${esc(c.mustNotSay.join(' · '))}</p>
-    <h3>Approved context</h3>${c.relevant.map(x=>`<p>${esc(Object.values(x).join(' · '))}</p>`).join('')||'Needs confirmation'}
+    <h3>Approved context for this call</h3><p>${esc(c.approved_context??'Older brief. Create a new brief before dialling.')}</p>
+    <h3>Local tool facts</h3>${c.relevant.map(x=>`<p>${esc(Object.values(x).join(' · '))}</p>`).join('')||'Needs confirmation'}
     <p>${c.consent?'AI call consent recorded':'No AI call consent'}</p>
     ${c.status==='approved_offline'?'<strong>Approved offline</strong><p>'+esc(c.message)+'</p>':''}
-    ${c.status==='brief'?(c.simulated||c.consent||c.selfTest?btn('begin',c.simulated?'Approve brief':'Approve offline',c.id):'<p>Consent required. Use the simulator for a rehearsal.</p>'):''}</section>`
+    ${c.status==='brief'&&c.briefText?(c.simulated||c.consent||c.selfTest?btn('begin',c.simulated?'Approve brief':'Approve offline',c.id):'<p>Consent required. Use the simulator for a rehearsal.</p>'):''}</section>`
 }
 function tasks(all){
   return all.flatMap(c=>(c.tasks||[]).filter(t=>t.status==='pending').map(t=>`<article><b>${esc(c.contact)} · ${esc(t.action)}</b>

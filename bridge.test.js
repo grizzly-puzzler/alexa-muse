@@ -111,7 +111,9 @@ test('context bridge with isolated SQLite and mock transport',async t=>{
     await load('/context')
     assert.match(fields.view.innerHTML,/Demo Orbit/)
     await load('/simulator')
+    fields.manualContext={value:'The draft is ready for review.'}
     await act('bridge',/Must say/)
+    assert.match(fields.view.innerHTML,/The draft is ready for review/)
     const id=sessionStorage.selected
     await act('begin',/AI assistant/)
     await act('conversation',/Draft in progress/)

@@ -96,7 +96,7 @@ function payload(b){
     interaction_transcript:b.interaction_transcript?.map(({role,en_text})=>({role,en_text}))??null}
 }
 
-export function instant({runs,store,log,env=process.env,transport=fetch,timeout=12000,persist}){
+export function instant({runs,store,log,env=process.env,transport=fetch,timeout=12000,persist,live}){
   const pending=new Map()
   // Only the latest home preview is redeemable. Never persist a preview as a call.
   let ticket
@@ -115,6 +115,10 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
       matched:info.matched,warning:info.warning,updated:info.updated,
       reason:!config.enabled?'Real calling is off.':!config.ready?'Check Sarvam settings in Advanced.':
         !eligible?'Check consent, number and self-test or trusted status in Advanced.':blocked?'Check pending calls and daily limits in Advanced.':''}
+    if(input.live===true){
+      check(live&&eligible,422)
+      card.live=live.preview(goal,!config.enabled)
+    }
     const binding=JSON.stringify([card,person.revision,c.approvedFacts,info,config,
       Object.keys(env).filter(k=>/^(SARVAM_|SELF_TEST_|REAL_CALLING_|MAX_|ESTIMATED_COST_)/.test(k)).sort().map(k=>[k,env[k]])])
     return {c,card,binding}
@@ -138,7 +142,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     Object.assign(c,{approved:true,status:'approved_offline',quick:true,selfTest:card.self})
     const reviewed=review(c)
     runs.set(c.id,c)
-    try{return await place(c,reviewed.nonce)}
+    try{return await place(c,reviewed.nonce,card.live)}
     catch(error){if(!c.real)runs.delete(c.id);throw error}
   }
   const all=()=>Array.from(runs.values())
@@ -154,7 +158,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     pending.set(c.id,{nonce,until:Date.now()+60000,review:JSON.stringify(review)})
     return {...review,nonce}
   }
-  async function place(c,nonce){
+  async function place(c,nonce,permission){
     const expected=pending.get(c.id)
     check(expected && expected.nonce===nonce && expected.until>Date.now(),409)
     pending.delete(c.id)
@@ -177,6 +181,11 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     let timer
     try{
       const send=async()=>{
+        if(permission&&c.quick){
+          const body=JSON.parse(plan.options.body)
+          body.app_config.agent_variables.context_session=live.issue(c,permission)
+          plan.options.body=JSON.stringify(body)
+        }
         const response=await transport(plan.url,{...plan.options,signal:controller.signal})
         if([400,401,403,404,422,429].includes(response.status))return {failed:true}
         if(response.status!==200)throw Error()

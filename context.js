@@ -95,7 +95,8 @@ export function library(db){
       db.exec('COMMIT')
     }catch(error){db.exec('ROLLBACK');throw error}
   }
-  return {list,manage,replacePack}
+  const permission=db.prepare("SELECT json_extract(doc,'$.revision') revision, json_extract(doc,'$.consent') consent, json_extract(doc,'$.trusted') trusted, json_extract(doc,'$.disabled') disabled FROM library WHERE kind='contact' AND id=?")
+  return {list,manage,replacePack,permission:id=>permission.get(id)}
 }
 
 // Only controlled vocabulary leaves the library. Never copy free text from a record.

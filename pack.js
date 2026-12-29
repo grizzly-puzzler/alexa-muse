@@ -43,6 +43,10 @@ export function windowFor(topic,now=new Date()){
     check(start.getMonth()===month,422)
     if(start.toDateString()!==now.toDateString()&&start<now)start.setFullYear(start.getFullYear()+1)
     label=named[0]
+  }else if(/\bnew year\b|नए साल|नया साल/.test(text)){
+    const jan1=start.getMonth()===0&&start.getDate()===1
+    start.setFullYear(start.getFullYear()-(jan1?1:0),11,31)
+    days=2;label='New Year'
   }else if(/\btomorrow\b/.test(text)){start.setDate(start.getDate()+1);label='tomorrow'}
   else if(/\bnext week\b/.test(text)){start.setDate(start.getDate()+7-(start.getDay()+6)%7);days=7;label='next week'}
   else if(/\btonight\b/.test(text))label='tonight'
@@ -55,7 +59,7 @@ export function windowFor(topic,now=new Date()){
     start.setHours(hour,Number(time[2]||0))
     if(days===1)end.setTime(+start+3600000)
   }else if(days===1&&(/dinner|tonight|evening/.test(text)))start.setHours(17)
-  return {start,end,label,scheduled:!!(time||iso||named||/\b(today|tomorrow|tonight|next week|dinner|lunch|meeting|schedule|availability)\b/.test(text))}
+  return {start,end,label,scheduled:!!(days===2||time||iso||named||/\b(today|tomorrow|tonight|next week|dinner|lunch|meeting|schedule|availability)\b/.test(text))}
 }
 const day=d=>new Date(d).toLocaleDateString('en-GB',{month:'long',day:'numeric'})
 function stamp(value){

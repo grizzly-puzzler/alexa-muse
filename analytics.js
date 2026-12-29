@@ -7,6 +7,7 @@ const clean=value=>typeof value==='string'?redact(value).slice(0,2000):null
 export function sanitize(data){
   const variables={}
   for(const [k,v] of Object.entries(data.final_agent_variables||{})){
+    if(/context_session|token|secret|question/i.test(k))continue
     if(/^[a-zA-Z_]\w{0,80}$/.test(k) && !/phone|contact|number|email/i.test(k) && ['string','boolean','number'].includes(typeof v))
       variables[k]=clean(String(v))
   }

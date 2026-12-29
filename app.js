@@ -13,6 +13,12 @@ async function api(path,data={},token){
   const response=await fetch('/'+path,{method:'POST',headers:{
     'Content-Type':'application/json',...(path.startsWith('tool/')?{Authorization:'Bearer '+token}:{'X-Owner':sessionStorage.owner||''})
   },body:JSON.stringify(data)})
+  if(!response.ok && path.startsWith('real/'))throw Error(({
+    403:'Check the owner link, enabled settings, consent and exact self-test destination.',
+    409:'Check outstanding attempts, call status and confirmation expiry before continuing.',
+    422:'Check the supported goal, contact display name and configured duration cap.',
+    429:'The rolling 24-hour attempt limit has been reached.'
+  })[response.status]||'Check call history and Sarvam before taking any further action.')
   if(!response.ok) throw Error(response.status===403?'Access denied. Check the owner link, consent and call expiry.':'Request declined. Check the fields and current call status.')
   return response.json()
 }
@@ -32,6 +38,31 @@ function record(c){
   <details id="log${c.id}"><summary>Audit log · ${c.audit.length} events</summary>
   ${c.audit.map(e=>`<article><time>${new Date(e.at).toLocaleString()}</time><br><b>${esc(e.action)}</b><pre>${esc(JSON.stringify(e.detail,null,2))}</pre></article>`).join('')}</details></section>`
 }
+function sarvamPanel(all){
+  const s=lib.sarvam
+  if(!s)return ''
+  const mode=!s.enabled?'Disabled':s.self?'Self-test only':'Enabled'
+  const attempts=all.filter(c=>c.real)
+  const used=attempts.filter(c=>c.real.started>Date.now()-86400000).length
+  const open=attempts.some(c=>c.status!=='complete')
+  return `<section class="line"><div class="row"><h2>Sarvam · Real calling</h2><b>${mode}</b></div>
+    <p>${s.ready?'Configuration present':'Missing or invalid settings'} · ${used} / ${s.limit} attempts in 24h · ${s.duration}s maximum</p>
+    ${open?'<p>Another real call is blocked pending the previous outcome.</p>':''}
+    <details id="config"><summary>Configuration and supported goals</summary>
+    ${Object.entries(s.checks).map(([k,v])=>`<div class="row"><code>${esc(k)}</code><b>${v?'Configured':'Missing or invalid'}</b></div>`).join('')}
+    <p>${s.hook?'Callback configured — verify delivery in Sarvam.':'Optional webhook absent. Check transcripts in Sarvam.'}</p>
+    <p>Supported real goals · ${s.purposes.map(esc).join(' · ')}</p></details></section>
+    ${all.filter(c=>c.status==='approved_offline'&&c.provider==='sarvam').map(c=>`<section>
+    <div class="tag">Approved · Not dialled</div><h3>${esc(c.contact)} · ${esc(c.goal)}</h3>
+    ${s.enabled&&s.ready&&!open&&used<s.limit?btn('reviewReal','Review real call',c.id):'<p>Real dialling unavailable. Check settings and outstanding attempts.</p>'}</section>`).join('')}
+    ${attempts.map(c=>`<section><div class="tag">Sarvam · ${esc((c.real.status||c.status).replaceAll('_',' '))}</div>
+    <h3>${esc(c.real.destination)} · ${esc(c.real.goal)}</h3>
+    <p>Started ${new Date(c.real.started).toLocaleString()} · Attempt ${esc(c.real.attempt_id||'unverified')}</p>
+    ${c.status==='outcome_unknown'?'<p>Outcome unknown. Do not retry. Check Sarvam first.</p>':''}
+    ${!c.real.hook?'<p>No webhook. Check the transcript in Sarvam and mark the outcome here.</p>':''}
+    ${c.real.duration!=null?'<p>Duration '+c.real.duration+' seconds</p>':''}
+    ${['outcome_unknown','awaiting_outcome'].includes(c.status)?pick('outcome'+c.id,'Outcome after checking Sarvam',['connected','no_answer','busy','failed','unknown'],'unknown')+btn('markReal','Mark outcome',c.id):''}</section>`).join('')}`
+}
 function dashboard(all){
   const running=all.filter(c=>['active','waiting','review'].includes(c.status))
   const pending=all.filter(c=>c.status==='review')
@@ -41,6 +72,7 @@ function dashboard(all){
     <div><b>${running.length}</b> In progress</div><div><b>${lib.contacts.length}</b> Contacts</div>
     <div><b>${lib.facts.length}</b> Context records</div><div><b>${all.filter(c=>c.status==='complete').length}</b> Completed</div>
   </div>
+  ${sarvamPanel(all)}
   <div class="grid"><div><h2>Pending questions · ${pending.length}</h2>
   ${pending.map(review).join('')||'<section class="empty"><span>✓</span><h3>All caught up</h3><p>New answers will appear here for approval.</p></section>'}
   ${all.filter(c=>c.person&&c.status==='brief').map(briefView).join('')}<section><h2>Call history · ${all.length}</h2>${all.map(c=>`<details id="history${c.id}"><summary>${esc(c.contact)} · ${c.status} · ${new Date(c.audit[0].at).toLocaleString()}</summary>${c.person?briefView(c):''}${record(c)}</details>`).join('')||'<p>No calls yet.</p>'}</section></div>
@@ -98,6 +130,25 @@ document.addEventListener('click',async e=>{
   $('notice').textContent=''
   try{
     switch(action){
+      case 'reviewReal':{
+        const r=await api('real/review',{id})
+        const ok=confirm(['Place real call?',r.provider+' · '+r.destination+' · '+r.language,
+          'Self-test only: '+(r.self?'Yes':'No'),'Goal: '+r.goal,'Approved context: '+r.context,
+          'Estimated maximum ₹'+r.maxINR+' · '+r.duration+' seconds',
+          'Confirm the committed agent discloses AI identity and its Sarvam duration limit is no higher than this cap.',
+          'OK sends one paid request now. Cancel to leave this undialled.'].join('\n'))
+        if(ok){
+          try{await api('real/place',{id,nonce:r.nonce,confirm:true})}
+          catch(error){throw Error(error.message+' Verify the attempt in Sarvam. Do not retry.')}
+        }
+        break
+      }
+      case 'markReal':{
+        const status=$('outcome'+id).value
+        if(confirm('Have you verified in Sarvam that the attempt has ended? Mark '+status+' and release the call lock?'))
+          await api('real/outcome',{id,status,ended:true})
+        break
+      }
       case 'edit':case 'save':case 'remove':case 'import':case 'export':case 'retention':
         await manage(action,id);break
       case 'bridge':{

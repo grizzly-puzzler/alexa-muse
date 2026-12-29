@@ -1,3 +1,8 @@
+import {library} from './context.js'
+import {providers,opening} from './providers.js'
+import {brief,current,runTool,safeAnswer,task} from './bridge.js'
+import {statSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
 import {createServer} from 'node:http'
 import {randomBytes, randomUUID, createHmac, timingSafeEqual} from 'node:crypto'
 import {readFileSync, mkdirSync, writeFileSync} from 'node:fs'
@@ -13,9 +18,25 @@ if (!(timeout > 0 && timeout <= 60 && ttl > 0 && ttl <= 86400 && key.length >= 3
   throw Error('Check timeout, TTL and signing key length')
 const host = '127.0.0.1:' + port
 const owner = randomBytes(32).toString('hex')
-mkdirSync('data',{recursive:true})
+process.umask(0o077)
+mkdirSync('data',{recursive:true,mode:0o700})
 const db = new DatabaseSync(process.env.MUSE_TEST_DB || 'data/muse.sqlite')
 db.exec('CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY, doc TEXT); CREATE TABLE IF NOT EXISTS audit(id TEXT, event TEXT)')
+const store=library(db)
+const warnings=['Plaintext local storage · Protect data/ and the owner link.']
+if(!process.env.MUSE_TEST_DB){
+  for(const path of ['data','data/muse.sqlite']){
+    try{
+      const broad=process.platform==='win32'
+        ? /Everyone|BUILTIN\\Users|Authenticated Users/i.test(execFileSync('icacls.exe',[path],{encoding:'utf8',windowsHide:true}))
+        : (statSync(path).mode & 0o077)!==0
+      if(broad)warnings.push('Review broad permissions on '+path)
+    }catch{warnings.push('Could not verify permissions for '+path)}
+  }
+}
+db.exec('CREATE TABLE IF NOT EXISTS settings(days INTEGER); PRAGMA secure_delete=ON')
+let days=db.prepare('SELECT days FROM settings').get()?.days??Number(process.env.RETENTION_DAYS||30)
+if(!Number.isInteger(days)||days<1||days>365)throw Error('Invalid retention')
 const runs = new Map(db.prepare('SELECT doc FROM calls ORDER BY rowid').all().map(({doc})=>{
   const c = JSON.parse(doc)
   return [c.id,c]
@@ -28,6 +49,7 @@ function clean(v, limit=2000) {
   return v.trim()
 }
 function log(c, action, detail={}) {
+  c.created??=Date.now()
   const event = {at:new Date().toISOString(),action,detail}
   db.exec('BEGIN')
   try {
@@ -39,11 +61,23 @@ function log(c, action, detail={}) {
     throw e
   }
 }
+function prune(){
+  for(const c of runs.values()){
+    const created=c.created||Date.parse(db.prepare('SELECT json_extract(event,\'$.at\') AS at FROM audit WHERE id=? ORDER BY rowid LIMIT 1').get(c.id)?.at)
+    if(created<Date.now()-days*86400000){
+      db.prepare('DELETE FROM audit WHERE id=?').run(c.id)
+      db.prepare('DELETE FROM calls WHERE id=?').run(c.id)
+      runs.delete(c.id)
+    }
+  }
+}
+prune()
+setInterval(prune,3600000).unref()
 function sign(data) {
   return createHmac('sha256',key).update(data).digest('base64url')
 }
 function token(c) {
-  const data = Buffer.from(JSON.stringify([c.id,c.contact,c.permissions,c.expires])).toString('base64url')
+  const data = Buffer.from(JSON.stringify([c.id,c.contact,c.person,c.revision,c.level,c.permissions,c.expires])).toString('base64url')
   return data+'.'+sign(data)
 }
 function authorize(c,auth) {
@@ -52,7 +86,9 @@ function authorize(c,auth) {
   check(c.expires>Date.now() && given.length===expected.length && timingSafeEqual(given,expected),403)
 }
 function finish(c,answer,reason) {
+  if(!c.simulated && !reason)answer=safeAnswer(answer)
   if (reason) {
+    if(c.tasks)task(c,'Check with Devansh',c.question)
     c.followUp = {contact:c.contact, question:c.question, reason}
     answer = 'I’ll check with Devansh and get back to you.'
   }
@@ -74,18 +110,31 @@ for(const c of runs.values()) {
 setInterval(()=>{for(const c of runs.values()) expire(c)},1000).unref()
 
 async function escalate(c, question) {
-  check(c.status==='active' && c.lookup,409)
+  check((c.status==='active'||c.status==='complete') && c.lookup,409)
+  check((c.round||0)<5,429)
   check(c.permissions.includes('muse'),403)
   c.question=clean(question)
+  c.round=(c.round||0)+1
+  delete c.answer
+  delete c.proposal
+  delete c.followUp
+  delete c.summary
   c.transcript.push([c.contact,c.question])
   c.status='waiting'
   const context = {callId:c.id, facts:c.facts}
   const slow = c.simulated && c.slow
   const provider = c.simulated ? new MockMuseAdapter(slow?5000:450) : adapter
+  if(!c.simulated && !['Can we move the meeting an hour earlier?','Can Devansh review this request?'].includes(c.question)){
+    finish(c,null,'owner review required')
+    return
+  }
   log(c,'Question sent to Muse',{question:c.question,context,permissions:c.permissions,adapter:provider.constructor.name})
   const result = await ask_muse(c.question,context,c.permissions,slow?1:timeout,provider)
   expire(c)
   if(c.status!=='waiting') return
+  if(c.person) {
+    try{current(c,store)}catch{finish(c,null,'contact changed');return}
+  }
   if(result.reason) return finish(c,null,result.reason)
   c.proposal=result.answer
   c.status='review'
@@ -99,13 +148,47 @@ function outcome(c) {
   return {status:c.status,answer:c.answer,followUp:!!c.followUp}
 }
 async function route(path,b,req) {
+  if(path.startsWith('/webhooks/')){
+    const name=path.slice(10)
+    check(['sarvam','elevenlabs'].includes(name),404)
+    const event=providers[name].verify(b,req.headers)
+    const c=[...runs.values()].find(r=>!r.simulated && r.approved && r.provider===name &&
+      (name==='sarvam'?event.bridgeId===r.id:r.remoteId && event.remoteId===r.remoteId))
+    check(c,404)
+    const digest=sign(b)
+    c.receipts??=[]
+    if(!c.receipts.includes(digest)){
+      c.receipts.push(digest)
+      c.providerStatus=event.status
+      if(event.transcript.length)c.transcript=event.transcript
+      log(c,'Verified callback',{status:event.status})
+    }
+    return {received:true}
+  }
   const tool=path.startsWith('/tool/')
   if(!tool) check(req.headers['x-owner']===owner,403)
+  if(path==='/retention'){
+    check(Number.isInteger(b.days)&&b.days>=1&&b.days<=365)
+    days=b.days
+    db.exec('DELETE FROM settings')
+    db.prepare('INSERT INTO settings VALUES (?)').run(days)
+    prune()
+    return {days}
+  }
+  if(path==='/library')return {...store.manage(path,b),warnings,days}
+  if(['/contact','/fact','/import'].includes(path))return store.manage(path,b)
+  if(path==='/intents/call'){
+    const c=brief(b,store)
+    runs.set(c.id,c)
+    log(c,'Echo brief prepared',{provider:c.provider,goal:c.goal})
+    return c
+  }
   if(path==='/state') return [...runs.values()].reverse().map(c=>{
     expire(c)
     return {...c,audit:db.prepare('SELECT event FROM audit WHERE id=? ORDER BY rowid').all(c.id).map(r=>JSON.parse(r.event))}
   })
   if(path==='/intent') {
+    check(b.simulated!==false,403)
     const c={id:randomUUID(),contact:clean(b.contact,80),intent:clean(b.intent,300),
       simulated:b.simulated!==false,slow:b.slow===true,status:'brief',transcript:[],
       meeting:clean(b.meeting || 'Thursday at 3 PM',100)}
@@ -116,19 +199,46 @@ async function route(path,b,req) {
   const c=runs.get(b.id)
   check(c,404)
   expire(c)
-  if(tool) authorize(c,req.headers.authorization)
+  if(tool){
+    try{
+      authorize(c,req.headers.authorization)
+      if(c.person)current(c,store)
+      c.usage=(c.usage||[]).filter(t=>Date.now()-t<60000)
+      check(c.usage.length<60,429)
+      c.usage.push(Date.now())
+    }catch(e){
+      if(!c.deniedAt || Date.now()-c.deniedAt>1000){c.deniedAt=Date.now();log(c,'Tool denied',{path})}
+      throw e
+    }
+    log(c,'Tool requested',{path})
+  }
   switch(path) {
     case '/approve':
-      check(c.status==='brief',409)
+      check(c.status==='brief' && (c.simulated || c.person),409)
+      if(c.person){
+        const person=current(c,store)
+        check(providers[c.provider].estimate(c.duration)<=c.cap && c.cap<=100,403)
+        if(!c.simulated)providers[c.provider].guard({...c,approved:true,status:'active',expires:Date.now()+10000},person)
+      }
+      c.approved=true
       c.permissions=['muse']
-      if(b.shareTime===true) c.permissions.push('meeting.time')
-      c.review=b.review!==false
-      c.expires=Date.now()+ttl*1000
+      if(!c.person && b.shareTime===true) c.permissions.push('meeting.time')
+      c.review=!c.simulated || b.review!==false
+      c.expires=Date.now()+Math.min(ttl,c.duration||ttl)*1000
       c.status='active'
-      c.transcript.push(['Sarvam','Hi '+c.contact+', I’m calling on behalf of Devansh about the meeting.'])
+      if(c.simulated)c.remoteId=(await providers.mock.start(c)).remoteId
+      c.transcript.push(['Sarvam',opening])
       log(c,'Call approved',{permissions:c.permissions,review:c.review,expires:c.expires})
       return {token:token(c)}
+    case '/task': {
+      const item=c.tasks?.find(t=>t.id===b.task)
+      check(item?.status==='pending' && ['approved','rejected'].includes(b.decision),409)
+      item.status=b.decision
+      log(c,'Owner reviewed follow-up',{id:item.id,status:item.status})
+      return {}
+    }
     case '/tool/lookup':
+      check(!c.person,403)
       check(c.status==='active',409)
       if(!c.lookup) {
         c.lookup=true
@@ -142,9 +252,12 @@ async function route(path,b,req) {
       await escalate(c,b.question)
       authorize(c,req.headers.authorization)
       return outcome(c)
-    case '/tool/result': return outcome(c)
+    case '/tool/result':
+      log(c,'Tool result',{factsShared:outcome(c)})
+      return outcome(c)
     case '/decide': {
-      check(c.status==='review',409)
+      check(c.status==='review' && (!c.person || b.round===c.round),409)
+      if(c.person)current(c,store)
       check(['reject','approve'].includes(b.action))
       const reject=b.action==='reject'
       const answer=reject?null:clean(b.answer)
@@ -152,11 +265,13 @@ async function route(path,b,req) {
       finish(c,answer,reject?'rejected':null)
       return outcome(c)
     }
-    default: check(false,404)
+    default:
+      check(tool,404)
+      return runTool(c,path.slice(6),b,store,log)
   }
 }
 
-const assets=new Map([['/', 'index.html'],['/simulator','index.html'],['/app.js','app.js'],['/style.css','style.css']])
+const assets=new Map([['/contacts','index.html'],['/context','index.html'],['/', 'index.html'],['/simulator','index.html'],['/app.js','app.js'],['/style.css','style.css']])
 createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -171,8 +286,8 @@ createServer(async(req,res)=>{
     check(req.method==='POST' && req.headers['content-type']==='application/json')
     let raw=''
     req.setEncoding('utf8')
-    for await(const chunk of req){raw+=chunk;check(raw.length<=16384,413)}
-    const result=await route(req.url,JSON.parse(raw),req)
+    for await(const chunk of req){raw+=chunk;check(raw.length<=(req.url==='/import'||req.url.startsWith('/webhooks/')?2000000:16384),413)}
+    const result=await route(req.url,req.url.startsWith('/webhooks/')?raw:JSON.parse(raw),req)
     res.setHeader('Content-Type','application/json')
     res.end(JSON.stringify(result))
   } catch(e) {

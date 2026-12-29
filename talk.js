@@ -20,7 +20,7 @@ export function mountTalk(root,api,refresh){
     <div class="settings">
       <label>Mode<select id="mode"><option value="offline">Offline brief</option><option value="simulation">Simulation</option></select></label>
       <label>Provider<select id="voiceProvider"><option value="sarvam">Sarvam</option><option value="elevenlabs">ElevenLabs</option></select></label>
-      <label>Duration · seconds<input type="number" id="seconds" min="1" max="300" value="120"></label>
+      <label>Duration · seconds<input type="number" id="seconds" min="1" max="300" value="60"></label>
       <label>Cap · US cents<input type="number" id="budget" min="1" max="100" value="50"></label>
     </div>
     <div class="row"><button id="preview">Preview command →</button>

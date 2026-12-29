@@ -120,7 +120,7 @@ test('context bridge with isolated SQLite and mock transport',async t=>{
     assert.match(fields.view.innerHTML,/Planning underway/)
     assert.match(fields.view.innerHTML,/Busy from/)
     await act('ask',/proposed answer/)
-    await load('/')
+    await load('/advanced')
     fields['draft'+id]={value:'Please wait for review.'}
     await act('approveAnswer',/Please wait for review/)
     await load('/simulator')
@@ -133,7 +133,7 @@ test('context bridge with isolated SQLite and mock transport',async t=>{
     assert.equal(c.tasks[0].status,'pending')
     assert.ok(c.summary)
     assert.equal(c.audit.filter(e=>e.action==='Question sent to Muse').length,2)
-    await load('/')
+    await load('/advanced')
     await act('approved',/Follow-ups · 1/,id+':'+c.tasks[0].id)
     await post('task',{id,task:c.tasks[0].id,decision:'approved'},null,409)
     for(let i=c.usage.length;i<60;i++)await post('tool/result',{id},sessionStorage[id])

@@ -107,7 +107,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     const goal=cleanText(input.topic)
     const info=suggest(store,person,goal)
     const c=brief({contact:person.id,topic:goal,duration:Math.min(60,config.duration),
-      approved_context:input.context?.trim()||info.text},store)
+      approved_context:input.context?cleanText(input.context,true):info.text},store)
     const eligible=person.consent && phone(person.number) && (config.self?person.number===env.SELF_TEST_PHONE_NUMBER:person.trusted===true)
     const blocked=all().some(unresolved)||used()>=config.limit
     const card={contact:c.contact,destination:phone(person.number)?mask(person.number):'No number',goal,
@@ -198,7 +198,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
   function finish(c,status,source){
     c.status='complete'
     c.real.status=status
-    c.summary='Sarvam outcome: '+status+'. Summary pending.'
+    c.summary=c.real.final_agent_variables?.outcome_summary||'Sarvam outcome: '+status+'. Summary pending.'
     log(c,source,{status,duration:c.real.duration,attempt_id:c.real.attempt_id})
     return {status}
   }

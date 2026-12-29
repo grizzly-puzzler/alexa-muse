@@ -50,12 +50,12 @@ export function poller({env,transport,apply,log,now=Date.now,schedule=setTimeout
   const pending=new Map()
   const needed=c=>c.real?.attempt_id && !c.real.manual && (c.status==='awaiting_outcome' ||
     (c.real.status==='connected' && (!c.transcript.length || !c.real.final_agent_variables?.outcome_summary)))
-  async function refresh(c){
+  async function refresh(c,automatic=false){
     if(pending.has(c.id))return pending.get(c.id)
     const work=(async()=>{
       try{
         const data=await readAttempt(c.real,env,transport,AbortSignal.timeout(8000))
-        if(data&&!c.real.manual)apply(c,data,'Sarvam Analytics')
+        if(data&&(!automatic||!c.real.manual))apply(c,data,'Sarvam Analytics')
       }catch{/* Preserve state. Never log raw provider errors. */}
       return {status:c.real.status||c.status}
     })()
@@ -78,7 +78,7 @@ export function poller({env,transport,apply,log,now=Date.now,schedule=setTimeout
       }
       schedule(async()=>{
         if(!needed(c))return
-        if(now()<deadline)await refresh(c)
+        if(now()<deadline)await refresh(c,true)
         delay=Math.min(30000,delay*2)
         next()
       },Math.min(delay,left))?.unref?.()
@@ -97,6 +97,6 @@ export function recent(c){
     success:status==='connected'?true:['unknown','calling'].includes(status)?null:false,
     duration:r.received?r.duration:null,summary:summary||({busy:'The line was busy.',no_answer:'The contact did not answer.',failed:'The call failed.'}[status]||'Summary pending'),
     followup:useful(v.follow_up_needed),commitment:useful(v.commitment_requested),
-    refresh:!!r.attempt_id && !r.manual && (status==='unknown'||(status==='connected'&&(!summary||!c.transcript.length))),
+    refresh:!!r.attempt_id && (status==='unknown'||(status==='connected'&&(!summary||!c.transcript.length))),
     transcript:c.transcript.map(([role,text])=>[role==='agent'?'Agent':'Contact',redact(text)])}
 }

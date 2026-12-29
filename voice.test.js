@@ -62,7 +62,7 @@ for(const provider of [providers.sarvam,providers.elevenlabs]){
   })
 }
 test('preview is read only, creation is separate, offline approval cannot start or authorize tools',async t=>{
-  const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'19440',MUSE_TEST_DB:':memory:',
+  const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'19440',MAX_CALL_DURATION_SECONDS:'60',MUSE_TEST_DB:':memory:',
     ENABLE_REAL_CALLS:'false',MUSE_ADAPTER:'mock',SARVAM_CENTS_PER_MINUTE:'10'}})
   t.after(()=>child.kill())
   const [line]=await once(child.stdout,'data')
@@ -77,6 +77,8 @@ test('preview is read only, creation is separate, offline approval cannot start 
   await post('contact',{...p,consent:true})
   const {intent}=parseCommand(command,[p])
   const preview=await post('intents/preview',intent)
+  assert.equal(preview.duration,60)
+  await post('intents/call',{...intent,duration:61},422)
   assert.ok(preview.consent && preview.relevant.length)
   assert.equal((await post('state')).length,0)
   await post('intents/call',{...intent,preview:preview.preview,topic:'changed'},409)

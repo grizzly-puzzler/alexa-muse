@@ -78,7 +78,7 @@ function sarvamPanel(all){
     <h3>${esc(c.real.destination)} · ${esc(c.real.goal)}</h3>
     <p>Started ${new Date(c.real.started).toLocaleString()} · Attempt ${esc(c.real.attempt_id||'unverified')}</p>
     ${c.status==='outcome_unknown'?'<p>Outcome unknown. Do not retry. Check Sarvam first.</p>':''}
-    ${!c.real.hook?'<p>No webhook. Check the transcript in Sarvam and mark the outcome here.</p>':''}
+    ${!c.real.hook?'<p>Analytics checks for results without a webhook. Verify in Sarvam before manually marking an outcome.</p>':''}
     ${c.real.duration!=null?'<p>Duration '+c.real.duration+' seconds</p>':''}
     ${['outcome_unknown','awaiting_outcome'].includes(c.status)?pick('outcome'+c.id,'Outcome after checking Sarvam',['connected','no_answer','busy','failed','unknown'],'unknown')+btn('markReal','Mark outcome',c.id):''}</section>`).join('')}`
 }
@@ -115,7 +115,7 @@ function simulator(c){
     <label>Contact’s question<textarea rows="3" id="question">Can we move the meeting an hour earlier?</textarea></label>${btn('ask','Ask Muse',c.id)}</section>`
   else if(c.status==='waiting') step='<section>Waiting for Muse…</section>'
   else if(c.status==='review') step=review(c)
-  else step=`<section class="hero"><h2>${c.followUp?'Follow-up created':c.status==='expired'?'Call expired':'Answer released'}</h2><p>${esc(c.answer||'Start a fresh call.')}</p><a href="/">View dashboard →</a></section>`
+  else step=`<section class="hero"><h2>${c.followUp?'Follow-up created':c.status==='expired'?'Call expired':'Answer released'}</h2><p>${esc(c.answer||'Start a fresh call.')}</p><a href="/advanced">View dashboard →</a></section>`
   if(c?.person && c.status==='complete'){
     step+=`<section><h2>Can we commit to a deadline?</h2>${c.tasks.length?'<p>Sent to owner review. Nothing confirmed.</p>':btn('commitment','Request follow-up',c.id)}
     <label>Another question<textarea id="question">Can Devansh review this request?</textarea></label>${btn('ask','Ask Muse again',c.id)}</section>`
@@ -164,7 +164,7 @@ document.addEventListener('click',async e=>{
           await api('real/outcome',{id,status,ended:true})
         break
       }
-      case 'edit':case 'save':case 'remove':case 'import':case 'export':case 'retention':
+      case 'packIn':case 'packOut':case 'edit':case 'save':case 'remove':case 'import':case 'export':case 'retention':
         await manage(action,id);break
       case 'bridge':{
         const c=await api('intents/call',{contact:$('person').value,topic:$('topic').value,approved_context:$('manualContext')?.value,instructions:$('instructions').value,
@@ -211,7 +211,7 @@ document.addEventListener('click',async e=>{
   finally{busy=false;e.target.disabled=false;await refresh().catch(show)}
 })
 await refresh().catch(show)
-if(location.pathname==='/' && $('voice') && lib){
+if(location.pathname==='/advanced' && $('voice') && lib){
   const {mountTalk}=await import('./talk.js')
   mountTalk($('voice'),api,refresh)
 }
@@ -234,7 +234,7 @@ function manager(){
     input('name','Name',r.name)+`<label>E.164 number · private, optional<input type="password" autocomplete="off" id="number" value="${esc(r.number||'')}"></label>`+
     input('language','Language',r.language||'en')+input('relationship','Relationship · private',r.relationship)+
     pick('level','Sharing level',lib.levels,r.level||'public')+input('notes','Approved notes · owner only',r.notes)+
-    flag('consent','Consented to AI calls',!!r.consent)+flag('disabled','Disabled',!!r.disabled):
+    flag('consent','Consented to AI calls',!!r.consent)+flag('trusted','Trusted for one-confirmation calls',!!r.trusted)+flag('disabled','Disabled',!!r.disabled):
     pick('category','Category',lib.categories,r.category)+input('title','Topic or title · private',r.title)+
     input('details','Details · private',r.details)+input('source','Source · private',r.source)+
     pick('phrase','Approved status · schedule must use Busy',lib.phrases,r.phrase)+
@@ -247,7 +247,7 @@ function manager(){
     ${list.map(x=>`<article><div class="tag">${people?(x.disabled?'Disabled':x.consent?'Consent recorded':'Simulation only'):x.private?'Private':esc(x.category)}</div>
       <h3>${esc(x.name||x.title)}</h3>${people?esc(x.level+' · '+x.language):esc(x.phrase+' · '+x.visibility.join(', '))+'<p>Updated '+esc(x.updated)+'</p>'}
       <div>${btn('edit','Edit',x.id)} ${btn('remove','Delete',x.id,'alt')}</div></article>`).join('')}</section>
-    ${people?'':`<section><h2>Context JSON</h2><p>Includes private fields. Import updates matching IDs.</p>${btn('export','Export JSON')}<input type="file" id="file" accept=".json">${btn('import','Import JSON')}</section>`}
+    ${people?'':`<section><h2>Muse context pack</h2><p>Last updated ${esc(lib.packUpdated||'No pack yet')}</p><p>Private export. Import replaces the previous pack.</p>${btn('packOut','Export pack')}<input type="file" id="packFile" accept=".json">${btn('packIn','Import pack')}</section><section><h2>Context JSON</h2><p>Includes private fields. Import updates matching IDs.</p>${btn('export','Export JSON')}<input type="file" id="file" accept=".json">${btn('import','Import JSON')}</section>`}
     <section><h2>Retention</h2><p>Older calls, follow-ups, transcripts and audit records are permanently removed.</p>${input('days','Keep days · 1 to 365',lib.days)}${btn('retention','Apply retention')}</section></div>
     <section><h2>${r.id?'Edit':'Add'} ${noun}</h2>${form}${btn('save','Save '+noun,r.id)}</section></div>`
 }
@@ -258,16 +258,21 @@ async function manage(action,id){
   if(action==='save'){
     const keys=people?['name','number','language','relationship','level','notes']:['category','title','details','source','phrase','start','end','expiry']
     const values=Object.fromEntries(keys.map(k=>[k,$(k).value]))
-    await api(kind,{id,...values,...(people?{consent:$('consent').checked,disabled:$('disabled').checked}:
+    await api(kind,{id,...values,...(people?{consent:$('consent').checked,trusted:$('trusted').checked,disabled:$('disabled').checked}:
       {private:$('private').checked,visibility:lib.levels.filter(x=>$(x).checked)})})
     editing=''
   }
   if(action==='remove' && confirm('Delete this record?')){await api(kind,{id,remove:true});editing=''}
   if(action==='retention' && confirm('Permanently remove calls older than this limit?'))await api('retention',{days:Number($('days').value)})
-  if(action==='export'){
+  if(action==='packIn'){
+    const pack=JSON.parse(await $('packFile').files[0].text())
+    if(!Array.isArray(pack.items))throw Error('Expected a context pack with an items array.')
+    if(confirm('Replace the imported pack? Existing library facts are kept.'))await api('pack',{items:pack.items})
+  }
+  if(action==='export'||action==='packOut'){
     const a=document.createElement('a')
-    a.href=URL.createObjectURL(new Blob([JSON.stringify(lib.facts,null,2)],{type:'application/json'}))
-    a.download='muse-context.json'
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(action==='packOut'?await api('pack'):lib.facts,null,2)],{type:'application/json'}))
+    a.download=action==='packOut'?'muse-context-pack.json':'muse-context.json'
     a.click()
     URL.revokeObjectURL(a.href)
     return
@@ -286,7 +291,7 @@ function startForm(){
     <label>Contact<select id="person">${lib.contacts.filter(p=>!p.disabled).map(p=>`<option value="${p.id}">${esc(p.name)} · ${p.level} · ${p.consent?'consented':'simulation only'}</option>`).join('')}</select></label>
     ${input('topic','Topic','Demo Orbit')}<label>Approved context for this call<textarea rows="2" id="manualContext" maxlength="500">No details confirmed. Ask Devansh.</textarea></label>${input('instructions','Optional instructions')}
     ${pick('provider','Voice provider · mocked',['sarvam','elevenlabs'])}
-    <div class="row">${input('duration','Maximum seconds',180)}${input('cap','Budget · US cents',50)}</div>
+    <div class="row">${input('duration','Maximum seconds',60)}${input('cap','Budget · US cents',50)}</div>
     ${flag('delay','Force timeout',false)}${btn('bridge','Prepare brief →')}</section>`
 }
 function briefView(c){

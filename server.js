@@ -1,3 +1,5 @@
+import {validatePack} from './pack.js'
+import {recent} from './analytics.js'
 import {verifyCallText} from './call-text.js'
 import {library} from './context.js'
 import {providers,opening} from './providers.js'
@@ -195,10 +197,25 @@ async function route(path,b,req) {
     prune()
     return {days}
   }
-  if(path==='/library')return {...store.manage(path,b),warnings,days,sarvam:outbound.status()}
+  if(path==='/home'){
+    const {ready,enabled,self,limit,used}=outbound.status()
+    const today=[...runs.values()].filter(c=>c.real && new Date(c.real.started).toDateString()===new Date().toDateString()).length
+    return {ready,enabled,self,limit,used,today,
+      contacts:store.list('contact').filter(p=>!p.disabled).map(({id,name,language,level})=>({id,name,language,level})),
+      calls:[...runs.values()].filter(c=>c.real).sort((a,b)=>b.real.started-a.real.started).slice(0,30).map(recent)}
+  }
+  if(path==='/quick/preview')return outbound.preview(b)
+  if(path==='/quick/confirm')return outbound.confirm(b)
+  if(path==='/pack'){
+    if(b.items!==undefined)store.replacePack(validatePack(b.items))
+    return {items:store.list('pack').map(({id,...row})=>row)}
+  }
+  if(path==='/library')return {...store.manage(path,b),warnings,days,sarvam:outbound.status(),
+    packUpdated:store.list('pack').map(x=>x.updated_at).sort().at(-1)}
   if(['/contact','/fact','/import'].includes(path))return store.manage(path,b)
   if(path==='/intents/call' || path==='/intents/preview'){
     const c=brief(b,store)
+    if(!c.simulated)check(c.duration<=outbound.status().duration,422)
     const preview=sign(JSON.stringify({...c,id:null}))
     if(path==='/intents/preview'){
       const {contact,goal,provider,duration,estimate,cap,consent,level,relevant,approved_context,simulated}=c
@@ -246,6 +263,9 @@ async function route(path,b,req) {
     log(c,'Tool requested',{path})
   }
   switch(path) {
+    case '/real/refresh':
+      check(c.real?.attempt_id && !process.env.MUSE_TEST_DB,409)
+      return outbound.refresh(c)
     case '/real/review': return outbound.review(c)
     case '/real/place':
       check(b.confirm===true,400)
@@ -320,7 +340,7 @@ async function route(path,b,req) {
   }
 }
 
-const assets=new Map([['/contacts','index.html'],['/context','index.html'],['/', 'index.html'],['/simulator','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/talk.js','talk.js'],['/input.js','input.js']])
+const assets=new Map([['/contacts','index.html'],['/context','index.html'],['/', 'home.html'],['/home.js','home.js'],['/advanced','index.html'],['/simulator','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/talk.js','talk.js'],['/input.js','input.js']])
 createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -335,7 +355,7 @@ createServer(async(req,res)=>{
     check(req.method==='POST' && req.headers['content-type']?.split(';')[0]==='application/json')
     let raw=''
     req.setEncoding('utf8')
-    const limit=req.url.startsWith('/webhooks/sarvam/')?512000:req.url==='/import'||req.url.startsWith('/webhooks/')?2000000:16384
+    const limit=req.url.startsWith('/webhooks/sarvam/')?512000:req.url==='/import'||req.url==='/pack'||req.url.startsWith('/webhooks/')?2000000:16384
     let bytes=0
     for await(const chunk of req){bytes+=Buffer.byteLength(chunk);check(bytes<=limit,413);raw+=chunk}
     const result=await route(req.url,req.url.startsWith('/webhooks/')?raw:JSON.parse(raw),req)

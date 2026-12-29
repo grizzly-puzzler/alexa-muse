@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muse · Calls</title><link rel="stylesheet" href="/style.css"><script type="module" src="/home.js"></script>
+</head>
+<body class="home">
+<header><nav><strong><i>❋</i> Muse</strong><a href="/advanced">Advanced ↗</a></nav></header>
+<main>
+<p id="status"></p>
+<section class="composer">
+<div class="row"><h1>Who should I call?</h1><button id="talk" aria-pressed="false">● Talk</button></div>
+<label for="command">Say or type a command</label>
+<textarea id="command" rows="2" maxlength="400" placeholder="Call Mom about dinner tomorrow"></textarea>
+<p id="mic">Speech may send audio to your browser vendor. Typing stays local until you call.</p>
+<details id="optional"><summary>Approved context for this call</summary>
+<label>Optional · leave blank for suggestions<textarea id="context" rows="2" maxlength="500"></textarea></label></details>
+<button id="preview">Preview call →</button>
+<div id="message" role="status"></div><div id="review"></div>
+</section>
+<h2>Recent calls</h2><div id="history"></div>
+</main></body></html>

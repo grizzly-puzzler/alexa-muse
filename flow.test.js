@@ -80,7 +80,7 @@ test('local call pipeline',async t=>{
     await act('approve',/Backend tool/)
     await act('lookup',/Monday/)
     await act('ask',/proposed answer/)
-    await load('/')
+    await load('/advanced')
     assert.match(fields.view.innerHTML,/Pending questions · 1/)
     fields['draft'+sessionStorage.selected]={value:'Edited reply'}
     await act('approveAnswer',/Pending questions · 0/)

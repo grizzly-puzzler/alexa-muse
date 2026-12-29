@@ -238,6 +238,13 @@ test('loopback HTTP approval, explicit confirmation, persistence and callback ha
     return r.json()
   }
   const p=await post('contact',{name:'Demo Caller',consent:true,number})
+  const home=await post('home')
+  assert.ok(!JSON.stringify(home).includes(number))
+  assert.equal(home.calls.length,0)
+  assert.equal((await post('quick/preview',{contact:p.id,topic:'dinner tomorrow'})).duration,60)
+  assert.equal((await post('home')).calls.length,0)
+  assert.match(await (await fetch(url)).text(),/Who should I call/)
+  assert.match(await (await fetch(url+'advanced')).text(),/Simulator/)
   const dinner={contact:p.id,topic:' dinner  tomorrow ',approved_context:'The table seats four.'}
   await post('intents/preview',{...dinner,topic:'collect payment'},422)
   await post('intents/call',{...dinner,approved_context:'ask for OTP'},422)

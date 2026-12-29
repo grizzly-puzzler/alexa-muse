@@ -71,3 +71,31 @@ dialog label{font-weight:500;line-height:1.6}
 #proposal button{display:block}
 #choices button{margin-right:10px}
 @media(max-width:720px){.talk .settings{grid-template-columns:1fr 1fr;gap:4px 12px}.talk{padding:18px}}
+
+.home{background:linear-gradient(175deg,#ebe8fc 0,#f6f6fa 480px);min-height:100vh}
+.home nav,.home main{width:min(740px,92%)}
+.home nav{justify-content:space-between;height:66px}
+.home main{padding-top:22px}
+.home #status{font-size:13px;color:#554979;text-align:center;margin:0 0 22px;white-space:pre-wrap}
+.home .composer{padding:clamp(18px,4vw,36px);box-shadow:0 10px 40px #322b700b;margin-bottom:32px}
+.home h1{font-size:clamp(25px,5vw,35px);margin:0}
+.home h2{margin:0 0 12px;font-size:23px}
+.home button{font-weight:650;border-radius:14px;padding:12px 22px}
+.home #talk{margin:0;border-radius:30px;background:#edeaff;color:#583cc0;font-size:16px}
+.home #talk[aria-pressed=true]{color:#a02b44;background:#fff0ef}
+.home #command{font-size:18px;font-weight:450;resize:vertical;background:#fcfbff}
+.home #mic,.home #review article p{font-size:13px}
+.home summary{color:#513aa3}
+.home #message:not(:empty){margin:16px 0 0;color:#713d20}
+.home #preview,.home #call{min-width:160px;font-size:16px}
+.home #review article{margin-bottom:0}
+.home #call:disabled{background:#898699;cursor:default}
+.home .recent h3{margin:0;font-size:18px}
+.home .recent h2{margin:0;font-size:24px}
+.home .recent b{font-size:13px}
+.home .good{color:#12715d}
+.home .neutral{color:#54458c}
+.home .recent p{margin:5px 0}
+.home .recent details{margin-bottom:0}
+.home .empty{color:#6a637e}
+@media(max-width:520px){.home #preview,.home #call{width:100%}.home #talk{padding:10px 16px}.home strong{font-size:21px;gap:8px}.home time{font-size:11px}}

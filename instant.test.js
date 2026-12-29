@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,randomBytes} from 'node:crypto'
+import {recent,poller} from './analytics.js'
 import {instant,configuration,authenticateHook} from './instant.js'
 import {brief} from './bridge.js'
 import {contact,library} from './context.js'
@@ -19,7 +20,7 @@ const agent='+'+'1'+'0000000001'
 const attempt=randomUUID()
 const secret=randomBytes(32).toString('hex')
 function config(){
-  return {SARVAM_API_KEY:randomUUID(),SARVAM_ORG_ID:'fixture',SARVAM_WORKSPACE_ID:'desk',
+  return {MAX_CALL_DURATION_SECONDS:'120',SARVAM_API_KEY:randomUUID(),SARVAM_ORG_ID:'fixture',SARVAM_WORKSPACE_ID:'desk',
     SARVAM_AGENT_ID:'demo',SARVAM_AGENT_VERSION:'2',SARVAM_CONNECTION_ID:'test',SARVAM_AGENT_PHONE_NUMBER:agent,
     REAL_CALLING_ENABLED:'true',SELF_TEST_PHONE_NUMBER:number,SARVAM_WEBHOOK_SECRET:secret}
 }
@@ -271,4 +272,105 @@ test('loopback HTTP approval, explicit confirmation, persistence and callback ha
   await post(path,callback())
   assert.ok((await post(path,callback())).duplicate)
   assert.deepEqual((await post('state'))[0].transcript,[['agent','Hello']])
+})
+
+test('home preview never dials and one confirmation reserves exactly one attempt',async()=>{
+  const sent=[]
+  const {service,env,c,runs}=fixture(async(url,options)=>{
+    sent.push(JSON.parse(options.body))
+    return Response.json({attempt_id:attempt})
+  })
+  delete env.MAX_CALL_DURATION_SECONDS
+  assert.equal(configuration(env).duration,60)
+  assert.throws(()=>service.review(c),{status:422})
+  const card=service.preview({contact:c.person,topic:'dinner tomorrow'})
+  assert.equal(card.maxINR,'4.60')
+  assert.equal(card.duration,60)
+  assert.equal(card.reason,'')
+  assert.equal(card.context,'Devansh’s availability for tomorrow is not confirmed. Ask what time they prefer and say Devansh will confirm.')
+  assert.equal(sent.length,0)
+  assert.equal(runs.size,1)
+  await assert.rejects(service.confirm({nonce:card.nonce,confirmed:false}))
+  const confirm={nonce:card.nonce,confirmed:true}
+  await Promise.all([service.confirm(confirm),assert.rejects(service.confirm(confirm))])
+  assert.equal(sent.length,1)
+  assert.equal(runs.size,2)
+  assert.deepEqual(sent[0].app_config.agent_variables,{call_goal:card.goal,user_name:card.contact,approved_context:card.context})
+  assert.ok(!JSON.stringify(sent).includes('hidden note'))
+})
+test('home requires matching self or owner trust and invalidates stale reviews',async()=>{
+  for(const key of ['SARVAM_API_KEY','SARVAM_AGENT_VERSION','ESTIMATED_COST_PER_MINUTE_INR','contact','context','topic']){
+    const {service,env,c,store,person}=fixture(async()=>assert.fail('unexpected transport'))
+    env.SELF_TEST_PHONE_NUMBER=agent
+    const input={contact:c.person,topic:'dinner tomorrow'}
+    assert.ok(service.preview(input).reason)
+    env.SELF_TEST_ONLY='false'
+    assert.ok(service.preview(input).reason)
+    const update={...person,id:c.person,trusted:true}
+    store.manage('/contact',update)
+    const card=service.preview(input)
+    assert.equal(card.reason,'')
+    if(key==='contact')store.manage('/contact',{...update,consent:false})
+    else if(key==='context')service.preview({...input,context:'The group prefers pasta.'})
+    else if(key==='topic')service.preview({...input,topic:'lunch tomorrow'})
+    else env[key]=key==='SARVAM_API_KEY'?randomUUID():'10'
+    await assert.rejects(service.confirm({confirmed:true,nonce:card.nonce}))
+  }
+})
+for(const status of ['connected','no_answer','busy','failed']){
+  test('Analytics result '+status+' uses only correlated records and masks phones',async()=>{
+    const id='20261007/mock'
+    const variables={outcome_summary:'Dinner discussed.',follow_up_needed:'Yes, check the time.',commitment_requested:'Confirm a table.'}
+    let posts=0
+    const {service,env,c,events}=fixture(async(url,opts)=>{
+      if(opts.method==='POST'){posts++;return Response.json({attempt_id:attempt})}
+      assert.equal(opts.headers['X-API-Key'],env.SARVAM_API_KEY)
+      const u=new URL(url)
+      assert.equal(u.origin,'https://apps.sarvam.ai')
+      if(u.pathname.endsWith('/attempts')){
+        assert.equal(u.pathname,'/api/analytics/v1/fixture/desk/demo/attempts')
+        assert.deepEqual(JSON.parse(u.searchParams.get('filter_conditions')),[{field:'attempt_id',operator:'equals',value:attempt}])
+        return Response.json({items:[{attempt_id:'other',connectivity_status:'busy'},
+          {attempt_id:attempt,user_contact:number,connectivity_status:status,interaction_id:status==='connected'?id:null,
+          duration_in_seconds:status==='connected'?42:null,failure_reason:'Error '+number,agent_variables:status==='connected'?variables:{}}]})
+      }
+      assert.ok(u.pathname.endsWith('/transcripts/20261007%2Fmock'))
+      return Response.json({interaction_id:id,messages:[{role:'assistant',content:'Hi'},{role:'user',content:number}]})
+    })
+    env.SARVAM_WEBHOOK_PUBLIC_URL='https://relay.example.org/endpoint'
+    await service.place(c,service.review(c).nonce)
+    assert.equal(recent(c).duration,null)
+    await service.refresh(c)
+    const card=recent(c)
+    assert.equal(card.status,status)
+    assert.equal(card.success,status==='connected')
+    if(card.success){
+      assert.equal(card.duration,42)
+      assert.equal(card.summary,variables.outcome_summary)
+      assert.equal(card.followup,variables.follow_up_needed)
+      assert.equal(card.commitment,variables.commitment_requested)
+      assert.deepEqual(card.transcript,[['Agent','Hi'],['Contact','[number hidden]']])
+      assert.ok(service.webhook({...callback(),interaction_id:id,final_agent_variables:variables}).duplicate)
+    }
+    await service.refresh(c)
+    assert.equal(events.length,3)
+    assert.equal(posts,1)
+    assert.ok(!JSON.stringify([card,c.real,events]).includes(number))
+  })
+}
+test('bounded polling backs off, times out and permits manual read-only refresh',async()=>{
+  let now=Date.now(),ready=false,applied=0
+  const jobs=[],waits=[]
+  const c={id:randomUUID(),status:'awaiting_outcome',real:{started:now,agent:'demo',attempt_id:attempt}}
+  const poll=poller({env:config(),now:()=>now,schedule:(fn,ms)=>{jobs.push(fn);waits.push(ms)},
+    transport:async(_,o)=>{assert.equal(o.method,'GET');return Response.json({items:ready?[{attempt_id:attempt,connectivity_status:'busy'}]:[]})},
+    apply:(_,data)=>{applied++;assert.equal(data.status,'busy')},log:()=>{}})
+  poll.start(c)
+  while(jobs.length){now+=waits.at(-1);await jobs.shift()();assert.ok(waits.length<20)}
+  assert.equal(now-c.real.started,180000)
+  assert.equal(c.status,'outcome_unknown')
+  assert.deepEqual(waits.slice(0,3),[5000,10000,20000])
+  ready=true
+  await poll.refresh(c)
+  assert.equal(applied,1)
 })

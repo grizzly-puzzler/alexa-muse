@@ -1,9 +1,11 @@
+import {poller,sanitize} from './analytics.js'
 import {randomUUID,timingSafeEqual,createHash} from 'node:crypto'
 import {isIP} from 'node:net'
-import {current} from './bridge.js'
-import {purposes,verifyCallText} from './call-text.js'
+import {brief,current} from './bridge.js'
+import {purposes,verifyCallText,cleanText} from './call-text.js'
 export {purposes}
 import {requireValid as check} from './context.js'
+import {suggest} from './pack.js'
 import {opening} from './providers.js'
 
 const phone=x=>typeof x==='string' && /^\+[1-9]\d{7,14}$/.test(x)
@@ -23,7 +25,7 @@ function validURL(value){
 
 export function configuration(e){
   const enabled=e.REAL_CALLING_ENABLED==='true',self=e.SELF_TEST_ONLY!=='false'
-  const duration=Number(e.MAX_CALL_DURATION_SECONDS??120)
+  const duration=Number(e.MAX_CALL_DURATION_SECONDS??60)
   const limit=Number(e.MAX_REAL_CALLS_PER_DAY??3)
   const rate=Number(e.ESTIMATED_COST_PER_MINUTE_INR??4.60)
   const hook=e.SARVAM_WEBHOOK_PUBLIC_URL
@@ -50,6 +52,8 @@ function variables(c,store){
   return {user_name:c.contact,call_goal:c.goal,approved_context:c.approved_context}
 }
 
+const languageFor=c=>/^(hi([-_]IN)?|hindi|हिन्दी|हिंदी)$/i.test(c.language)?'Hindi':'English'
+const cost=(c,config)=>(Math.ceil(c.duration/60)*config.rate).toFixed(2)
 function prepare(c,store,e){
   const config=configuration(e)
   check(config.enabled && config.ready,403)
@@ -58,7 +62,7 @@ function prepare(c,store,e){
   check(p.consent && phone(p.number) && p.name===c.contact && p.level===c.level,403)
   check(!(config.self||c.selfTest) || p.number===e.SELF_TEST_PHONE_NUMBER,403)
   check(integer(c.duration)&&c.duration<=config.duration && c.estimate<=c.cap,422)
-  const language=/^(hi([-_]IN)?|hindi|हिन्दी|हिंदी)$/i.test(c.language)?'Hindi':'English'
+  const language=languageFor(c)
   const agent_variables=variables(c,store)
   const body={app_config:{app_id:e.SARVAM_AGENT_ID,app_version:Number(e.SARVAM_AGENT_VERSION),
     connection_config:{connection_id:e.SARVAM_CONNECTION_ID,agent_phone_number:e.SARVAM_AGENT_PHONE_NUMBER},
@@ -69,7 +73,7 @@ function prepare(c,store,e){
   const options={method:'POST',redirect:'error',headers:{'X-API-Key':e.SARVAM_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)}
   const review={provider:'Sarvam',destination:mask(p.number),goal:c.goal,language,self:config.self||c.selfTest,
     context:agent_variables.approved_context,duration:c.duration,hook:config.hook,
-    maxINR:(Math.ceil(c.duration/60)*config.rate).toFixed(2)}
+    maxINR:cost(c,config)}
   return {url,options,review}
 }
 
@@ -94,6 +98,49 @@ function payload(b){
 
 export function instant({runs,store,log,env=process.env,transport=fetch,timeout=12000}){
   const pending=new Map()
+  // Only the latest home preview is redeemable. Never persist a preview as a call.
+  let ticket
+  function build(input){
+    const config=configuration(env)
+    const person=store.list('contact').find(p=>p.id===input.contact)
+    check(person&&!person.disabled,403)
+    const goal=cleanText(input.topic)
+    const info=suggest(store,person,goal)
+    const c=brief({contact:person.id,topic:goal,duration:Math.min(60,config.duration),
+      approved_context:input.context?.trim()||info.text},store)
+    const eligible=person.consent && phone(person.number) && (config.self?person.number===env.SELF_TEST_PHONE_NUMBER:person.trusted===true)
+    const blocked=all().some(unresolved)||used()>=config.limit
+    const card={contact:c.contact,destination:phone(person.number)?mask(person.number):'No number',goal,
+      language:languageFor(c),duration:c.duration,maxINR:cost(c,config),self:config.self,context:c.approved_context,
+      warning:info.warning,updated:info.updated,
+      reason:!config.enabled?'Real calling is off.':!config.ready?'Check Sarvam settings in Advanced.':
+        !eligible?'Check consent, number and self-test or trusted status in Advanced.':blocked?'Check pending calls and daily limits in Advanced.':''}
+    const binding=JSON.stringify([card,person.revision,c.approvedFacts,info,config,
+      Object.keys(env).filter(k=>/^(SARVAM_|SELF_TEST_|REAL_CALLING_|MAX_|ESTIMATED_COST_)/.test(k)).sort().map(k=>[k,env[k]])])
+    return {c,card,binding}
+  }
+  function preview(input){
+    ticket=null
+    check(input.context==null||typeof input.context==='string')
+    const {card,binding}=build(input)
+    const nonce=randomUUID()
+    if(!card.reason)ticket={nonce,until:Date.now()+60000,input:{...input},binding}
+    return {...card,nonce}
+  }
+  async function confirm({nonce,confirmed,...extra}){
+    check(confirmed===true&&ticket&&ticket.nonce===nonce,409)
+    const saved=ticket
+    ticket=null
+    check(!Object.keys(extra).length&&saved.until>Date.now(),409)
+    const {c,card,binding}=build(saved.input)
+    check(!card.reason&&binding===saved.binding,409)
+    available()
+    Object.assign(c,{approved:true,status:'approved_offline',quick:true,selfTest:card.self})
+    const reviewed=review(c)
+    runs.set(c.id,c)
+    try{return await place(c,reviewed.nonce)}
+    catch(error){if(!c.real)runs.delete(c.id);throw error}
+  }
   const all=()=>Array.from(runs.values())
   const used=()=>all().filter(c=>c.real?.started>Date.now()-86400000).length
   function available(){
@@ -115,7 +162,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     const plan=prepare(c,store,env)
     check(JSON.stringify(plan.review)===expected.review,409)
     // Persist the reservation before the first await. Restart recovery never submits again.
-    c.real={...plan.review,started:Date.now(),agent:env.SARVAM_AGENT_ID,version:Number(env.SARVAM_AGENT_VERSION)}
+    c.real={...plan.review,maxDuration:plan.review.duration,duration:null,started:Date.now(),agent:env.SARVAM_AGENT_ID,version:Number(env.SARVAM_AGENT_VERSION)}
     c.status='dialling'
     delete c.message
     try{
@@ -145,6 +192,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     }catch{c.status='outcome_unknown'}
     finally{clearTimeout(timer)}
     log(c,'Sarvam submission',{status:c.status,attempt_id:c.real.attempt_id,outcome:c.real.status})
+    if(c.real.attempt_id)analytics.start(c)
     return {status:c.status}
   }
   function finish(c,status,source){
@@ -157,6 +205,7 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
   function manual(c,status){
     check(c.real && ['awaiting_outcome','outcome_unknown'].includes(c.status),409)
     check([...outcomes,'unknown'].includes(status))
+    c.real.manual=true
     return finish(c,status,'Owner marked outcome')
   }
   function webhook(b){
@@ -165,14 +214,26 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
     check(c && c.real.hook && c.real.agent===b.app_id && c.real.version===b.app_version,404)
     const local=b.webhook_config?.metadata?.local_call_id
     check(local==null || local===c.id)
-    if(c.real.received)return {duplicate:true}
-    Object.assign(c.real,data,{received:true})
-    c.transcript=(data.interaction_transcript||[]).map(t=>[t.role,t.en_text])
-    return finish(c,data.status,'Sarvam final callback')
+    return apply(c,sanitize(data),'Sarvam final callback')
   }
+  function apply(c,data,source){
+    const r=c.real
+    if(r.received && (r.status!==data.status || (r.interaction_id && data.interaction_id && r.interaction_id!==data.interaction_id)))return {duplicate:true}
+    const merged={...r,received:true,status:data.status}
+    for(const key of ['duration','interaction_id','failure_reason'])if(!r.received||merged[key]==null)merged[key]=data[key]
+    merged.final_agent_variables={...r.final_agent_variables}
+    for(const [key,value] of Object.entries(data.final_agent_variables))if(!merged.final_agent_variables[key])merged.final_agent_variables[key]=value
+    if(!r.interaction_transcript?.length)merged.interaction_transcript=data.interaction_transcript
+    if(r.received && JSON.stringify(merged)===JSON.stringify(r))return {duplicate:true}
+    c.real=merged
+    c.transcript=merged.interaction_transcript.map(t=>[t.role,t.en_text])
+    return finish(c,data.status,source)
+  }
+  const analytics=poller({env,transport,apply,log})
   for(const c of all())if(c.real && c.status==='dialling'){
     c.status='outcome_unknown'
     log(c,'Interrupted request. Verify in Sarvam.')
   }
-  return {review,place,manual,webhook,status:()=>({...configuration(env),used:used(),blocked:all().some(unresolved),purposes})}
+  for(const c of all())if(c.real && !env.MUSE_TEST_DB)analytics.start(c)
+  return {preview,confirm,review,place,manual,webhook,refresh:analytics.refresh,status:()=>({...configuration(env),used:used(),blocked:all().some(unresolved),purposes})}
 }

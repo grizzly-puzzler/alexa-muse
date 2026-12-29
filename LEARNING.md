@@ -2,10 +2,10 @@
 
 Imagine a receptionist with a notebook. The owner decides who may call, what the receptionist can read out and which requests need approval.
 
-1. **Contacts** records consent and audience. Try the fictional Demo Finch contact. The phone field is optional. Only the owner can inspect numbers and notes.
-2. **Context** holds the notebook. A record has owner-only text and a small approved status. Marking a record private blocks it even when its audience matches.
+1. **Contacts** records consent and trust. Try the fictional Demo Finch contact. The phone field is optional. Only the owner can inspect numbers and notes.
+2. **Context** holds the notebook. A record has owner-only text and a small approved status. Marking a record private blocks it.
 3. **Simulator** turns an intent into a brief. A brief is a proposal. Simulation approval starts a mock session and issues a temporary pass. Offline approval records the decision without starting a call.
-4. **Tools** use that pass to look up a specific topic or time window. Try changing a demo contact from close_friend to work, then starting another simulation. The schedule should only show busy and the project should need confirmation.
+4. **Tools** use that pass to look up a specific topic or time window. Try marking a demo fact private and starting another simulation. That fact should need confirmation.
 5. **Muse** suggests an answer for the harder question. Edit it in Dashboard. Look at the transcript before and after approval. Try another simulation with Force timeout enabled.
 6. **Follow-ups** let the owner consider an action later. Approval records a decision locally. It never sends a message, changes a calendar or authorizes a payment.
 
@@ -38,7 +38,7 @@ The server prepares an ephemeral preview. Consent and a matching self-test numbe
 
 ## How does Muse know what to share?
 
-You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics, freshness and audience. A busy interval can be shared without its title. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
+You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics and freshness. Open-ended questions can suggest screened event excerpts or titles from the next seven days for any consented contact. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
 
 ## How are results recovered?
 

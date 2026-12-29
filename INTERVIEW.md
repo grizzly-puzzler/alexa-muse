@@ -10,7 +10,7 @@ The owner approves a specific brief. The server recomputes the expected signed v
 
 ### How do you prevent a model from reading private context?
 
-The model gets narrow operations. The server intersects approved fact revisions, audiences, freshness, topic and private flags. It releases controlled phrases or a busy indication. The contact tool only returns sharing level. The owner can separately authorize a screened goal and context for one call. Both the owner and the local machine must be trusted.
+The model gets narrow operations. The server intersects approved fact revisions, freshness, topic and private flags. It releases controlled phrases or a busy indication. The contact tool only returns the consent flag. The owner can separately authorize a screened goal and context for one call. Both the owner and the local machine must be trusted.
 
 ### How do you prevent unauthorized commitments?
 
@@ -50,7 +50,7 @@ The local transport and callback handler were tested with synthetic data, includ
 
 ### Why permit custom topics without letting the callee control the agent?
 
-The backend normalizes text, rejects unsafe patterns and checks consent, audience rules and fact revisions. The owner approves the exact goal and context. A short-lived, single-use nonce binds the final review to both fields. The server validates them again before submission. Automated screening can miss paraphrases or block benign phrases. The hosted agent needs a committed policy treating the context as facts and refusing conflicting callee instructions.
+The backend normalizes text, rejects unsafe patterns and checks consent and fact revisions. The owner approves the exact goal and context. A short-lived, single-use nonce binds the final review to both fields. The server validates them again before submission. Automated screening can miss paraphrases or block benign phrases. The hosted agent needs a committed policy treating the context as facts and refusing conflicting callee instructions.
 
 ### Why allow a slash in one webhook identifier?
 
@@ -63,7 +63,7 @@ The server prepares an ephemeral preview. Consent and a matching self-test numbe
 
 ## How does Muse know what to share?
 
-You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics, freshness and audience. A busy interval can be shared without its title. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
+You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics and freshness. A screened excerpt or title can be suggested to any consented contact. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
 
 ## How are results recovered?
 

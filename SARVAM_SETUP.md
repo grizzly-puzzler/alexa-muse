@@ -50,7 +50,25 @@ The request also overrides the opening with the disclosure in English. Check lan
 
 In [Conversation settings → Max call length](https://docs.sarvam.ai/voice-agents/build/conversation-settings), set **1 minute** for the default 60-second test. The [create API](https://docs.sarvam.ai/api-reference/instant-outbound/create.md) has no per-attempt hangup limit. The app validates the requested duration locally. Only the agent enforces hangup. For shorter briefs lower the agent limit first. Open the version menu → **Commit agent**. Use the resulting integer in SARVAM_AGENT_VERSION. Check it again after every change. See [version controls](https://docs.sarvam.ai/voice-agents/build/navigating-workspace).
 
+### Check a pack without calling
+
+1. Restart the local server after upgrading and reopen the current owner launcher. Use **Advanced → Contacts** to verify consent. Trust and self-test restrictions still apply to dialling.
+2. Review the original JSON. All fresh, relevant items can be suggested for any consented contact. Old level fields are ignored. Mark local-only entries with `"private": true`. For example, review old entries that relied entirely on a private level. Keep passwords, OTPs, financial and health details, live locations and private messages out of the file.
+3. Under **Advanced → Context → Muse context pack**, choose the original JSON and select **Import pack**. Confirm replacement and check the item count, import time, event dates and expiry. Earlier imports dropped schedule `share_text`. Reimport from the original source to restore it. See the [fictional example](context-pack.example.json) for the schema.
+4. Leave the optional text empty on Home and preview an open question such as “Call Demo Caller about whether she wants to ask something”. The next seven days of schedule entries are considered. Review matched titles and **Exact context to share**. A screened title may be suggested when no excerpt was provided. The details field stays local. Edits require a new preview. Stop here to test without dialling.
+
 ## 4. Analytics and optional outcomes relay
+
+For an existing call, open **Recent calls → Refresh** and expand **Analytics** and **Transcript**. For older calls use **Advanced → Refresh Analytics** beside the attempt. The server uses the saved attempt and app version even after a manual connected outcome. A conflicting status leaves the owner’s confirmed result intact. No dial request is made. Check the attempt in Sarvam Monitor if there is no local receipt.
+
+The diagnostic reports when the last check ran, attempt match, interaction ID presence and message count. Empty transcripts can become available later. A missing summary remains pending. The server also checks [List interactions](https://docs.sarvam.ai/api-reference/analytics/interactions.md) with inline transcripts by interaction ID or originating job ID. Only correlated results are merged. Polling stops after three minutes. Refresh is still available for incomplete results.
+
+- **401 / 403** — verify workspace credentials and Analytics access.
+- **422** — check the app, workspace, date range and query format.
+- **429** — wait before refreshing again.
+- **5xx, network error or timeout** — check service availability and try Refresh later.
+- **Attempt not found** — allow time for indexing, then verify the original app and attempt in Monitor. Keep response bodies and contact identifiers private.
+
 
 Verify your workspace key has read access to [Analytics](https://docs.sarvam.ai/api-reference/analytics/overview) for the committed app. The local server reads [attempts](https://docs.sarvam.ai/api-reference/analytics/attempts) filtered by attempt ID and [transcripts](https://docs.sarvam.ai/api-reference/analytics/transcripts) for connected interactions. There is no need to register a public callback for these reads. Keep the local app running. Allow up to three minutes, since attempts may be cached. Refresh performs another read only. If the submission itself timed out without a receipt, verify in Monitor before marking the result manually in Advanced.
 
@@ -64,7 +82,7 @@ No relay is installed. The [final payload](https://docs.sarvam.ai/api-reference/
 ## 5. Place your first app-triggered call only when ready
 
 1. Put **your own** E.164 number in SELF_TEST_PHONE_NUMBER. Keep SELF_TEST_ONLY=true. Set MAX_CALL_DURATION_SECONDS=60, MAX_REAL_CALLS_PER_DAY=1 for the first test (default 3) and ESTIMATED_COST_PER_MINUTE_INR to your applicable rate. The example 4.60 is an assumption. At that rate one started minute estimates ₹4.60 before any extra charges. Local estimates cannot guarantee a billing ceiling.
-2. Run `npm start`. Open data/open.html in a browser. In Advanced → Contacts add a display name such as Self Test with your own exact number and record actual consent. Use only a display name in the name field. Prefer public visibility. Keep notes private. Check configuration status in Dashboard.
+2. Run `npm start`. Open data/open.html in a browser. In Advanced → Contacts add a display name such as Self Test with your own exact number and record actual consent. Use only a display name in the name field. Keep notes private. Check configuration status in Dashboard.
 3. Only once ready to authorize paid traffic, change REAL_CALLING_ENABLED=true locally and restart the app. Open the regenerated owner link. Confirm **Self-test on** and verify the settings before continuing.
 4. Confirm the agent limit is **1 minute**, all three output variables and script changes are committed, and SARVAM_AGENT_VERSION matches. On Home use Talk or type “Call Self Test about a test call”. Preview the exact name, masked number, language, goal, context, estimate and 60-second cap. Editing requires a new preview. Your own matching, consented number is eligible in self-test mode.
 5. Only when you intend a paid call, press **Call now** once. An accepted request is not proof of connection. Wait for Analytics or your optional webhook. Do not redial to refresh the result. The detailed offline approvals, manual outcome and simulator are under Advanced.

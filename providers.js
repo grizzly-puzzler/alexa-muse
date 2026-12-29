@@ -1,7 +1,7 @@
 import {createHmac,timingSafeEqual} from 'node:crypto'
 import {requireValid as check} from './context.js'
 
-export const opening="Hello, I’m an AI assistant calling on Devansh’s behalf."
+export const opening="Hello, I’m an AI assistant calling on behalf of Devansh Garg."
 const inputs={get_schedule:['start','end'],check_availability:['start','end'],get_plans:['topic'],
   get_progress:['project'],get_contact_context:[],create_pending_followup:['action','details'],ask_muse:['question'],result:[]}
 export const tools=Object.entries(inputs).map(([name,required])=>({name,path:'/tool/'+name,method:'POST',

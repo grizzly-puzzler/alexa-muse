@@ -1,5 +1,6 @@
 import {library} from './context.js'
 import {providers,opening} from './providers.js'
+import {instant,authenticateHook,unresolved} from './instant.js'
 import {brief,current,runTool,safeAnswer,task} from './bridge.js'
 import {statSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -51,8 +52,14 @@ function clean(v, limit=2000) {
 function log(c, action, detail={}) {
   c.created??=Date.now()
   const event = {at:new Date().toISOString(),action,detail}
-  db.exec('BEGIN')
+  db.exec('BEGIN IMMEDIATE')
   try {
+    if(c.real && c.status==='dialling' && action==='Owner confirmed real call'){
+      // Check persisted claims too, before any network I/O.
+      const claimed=db.prepare("SELECT doc FROM calls WHERE json_extract(doc,'$.real') IS NOT NULL").all().map(r=>JSON.parse(r.doc))
+      check(!claimed.some(r=>r.id===c.id || unresolved(r)),409)
+      check(claimed.filter(r=>r.real.started>Date.now()-86400000).length<outbound.status().limit,429)
+    }
     db.prepare('INSERT INTO audit VALUES (?,?)').run(c.id,JSON.stringify(event))
     db.prepare('INSERT OR REPLACE INTO calls VALUES (?,?)').run(c.id,JSON.stringify(c))
     db.exec('COMMIT')
@@ -64,13 +71,14 @@ function log(c, action, detail={}) {
 function prune(){
   for(const c of runs.values()){
     const created=c.created||Date.parse(db.prepare('SELECT json_extract(event,\'$.at\') AS at FROM audit WHERE id=? ORDER BY rowid LIMIT 1').get(c.id)?.at)
-    if(created<Date.now()-days*86400000){
+    if(!unresolved(c) && Math.max(created,c.real?.started||0)<Date.now()-days*86400000){
       db.prepare('DELETE FROM audit WHERE id=?').run(c.id)
       db.prepare('DELETE FROM calls WHERE id=?').run(c.id)
       runs.delete(c.id)
     }
   }
 }
+const outbound=instant({runs,store,log,env:process.env.MUSE_TEST_DB?{...process.env,REAL_CALLING_ENABLED:'false'}:process.env})
 prune()
 setInterval(prune,3600000).unref()
 function sign(data) {
@@ -155,6 +163,10 @@ function outcome(c) {
   return {status:c.status,answer:c.answer,followUp:!!c.followUp}
 }
 async function route(path,b,req) {
+  if(path.startsWith('/webhooks/sarvam/')){
+    authenticateHook(path.slice('/webhooks/sarvam/'.length),process.env.SARVAM_WEBHOOK_SECRET)
+    return outbound.webhook(JSON.parse(b))
+  }
   if(path.startsWith('/webhooks/')){
     const name=path.slice(10)
     check(['sarvam','elevenlabs'].includes(name),404)
@@ -182,7 +194,7 @@ async function route(path,b,req) {
     prune()
     return {days}
   }
-  if(path==='/library')return {...store.manage(path,b),warnings,days}
+  if(path==='/library')return {...store.manage(path,b),warnings,days,sarvam:outbound.status()}
   if(['/contact','/fact','/import'].includes(path))return store.manage(path,b)
   if(path==='/intents/call' || path==='/intents/preview'){
     const c=brief(b,store)
@@ -199,7 +211,12 @@ async function route(path,b,req) {
   }
   if(path==='/state') return [...runs.values()].reverse().map(c=>{
     expire(c)
-    return {...c,audit:db.prepare('SELECT event FROM audit WHERE id=? ORDER BY rowid').all(c.id).map(r=>JSON.parse(r.event))}
+    const view={...c}
+    if(c.real){
+      const {agent,version,final_agent_variables,interaction_transcript,failure_reason,...display}=c.real
+      view.real=display
+    }
+    return {...view,audit:db.prepare('SELECT event FROM audit WHERE id=? ORDER BY rowid').all(c.id).map(r=>JSON.parse(r.event))}
   })
   if(path==='/intent') {
     check(b.simulated!==false,403)
@@ -227,6 +244,13 @@ async function route(path,b,req) {
     log(c,'Tool requested',{path})
   }
   switch(path) {
+    case '/real/review': return outbound.review(c)
+    case '/real/place':
+      check(b.confirm===true,400)
+      return outbound.place(c,b.nonce)
+    case '/real/outcome':
+      check(b.ended===true,400)
+      return outbound.manual(c,b.status)
     case '/approve':
       check(c.status==='brief' && (c.simulated || c.person),409)
       if(c.person){
@@ -237,6 +261,7 @@ async function route(path,b,req) {
       if(!c.simulated){
         c.status='approved_offline'
         c.message='Approved, but not dialled. Real calling transport is not connected.'
+        if(c.provider==='sarvam' && outbound.status().enabled)c.message='Approved, but not dialled. Review and confirm separately to place a real call.'
         log(c,'Offline approval',{provider:c.provider})
         return {status:c.status,message:c.message}
       }
@@ -306,7 +331,9 @@ createServer(async(req,res)=>{
     check(req.method==='POST' && req.headers['content-type']?.split(';')[0]==='application/json')
     let raw=''
     req.setEncoding('utf8')
-    for await(const chunk of req){raw+=chunk;check(raw.length<=(req.url==='/import'||req.url.startsWith('/webhooks/')?2000000:16384),413)}
+    const limit=req.url.startsWith('/webhooks/sarvam/')?512000:req.url==='/import'||req.url.startsWith('/webhooks/')?2000000:16384
+    let bytes=0
+    for await(const chunk of req){bytes+=Buffer.byteLength(chunk);check(bytes<=limit,413);raw+=chunk}
     const result=await route(req.url,req.url.startsWith('/webhooks/')?raw:JSON.parse(raw),req)
     res.setHeader('Content-Type','application/json')
     res.end(JSON.stringify(result))

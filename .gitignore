@@ -1,4 +1,9 @@
 node_modules/
+*.csv
+*.xlsx
+*.xls
+*transcript*.json
+*transcript*.txt
 .env*
 !.env.example
 data/

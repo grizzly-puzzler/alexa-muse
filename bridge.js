@@ -3,7 +3,9 @@ import {field,requireValid as check,lookup,confirmation} from './context.js'
 import {providers,opening} from './providers.js'
 
 export function brief(b,store){
-  const person=store.list('contact').find(p=>p.id===b.contact || p.name===b.contact)
+  const people=store.list('contact')
+  const matches=people.filter(p=>p.name===b.contact)
+  const person=people.find(p=>p.id===b.contact) || (matches.length===1 && matches[0])
   check(person && !person.disabled,403)
   const {provider='sarvam',duration=180,cap=50}=b
   check(['sarvam','elevenlabs'].includes(provider))
@@ -20,8 +22,9 @@ export function brief(b,store){
     if(!['schedule','plans','progress'].includes(f.category))continue
     if(f.category!=='schedule' && f.title.toLowerCase()!==topic.toLowerCase())continue
     if(f.category==='schedule' && (Date.parse(f.end)<Date.now()||Date.parse(f.start)>Date.now()+86400000))continue
+    const now=Date.now()
     const info=lookup([f],{...c,approvedFacts:[f.revision]},f.category==='schedule'?'get_schedule':'get_'+f.category,
-      {topic,project:topic,start:new Date().toISOString(),end:new Date(Date.now()+86399000).toISOString()})
+      {topic,project:topic,start:new Date(now).toISOString(),end:new Date(now+86400000).toISOString()})
     if(!info.needsConfirmation){
       c.approvedFacts.push(f.revision)
       c.relevant.push({category:f.category,...info})
@@ -44,6 +47,7 @@ export function runTool(c,name,b,store,log){
   let result
   if(name==='create_pending_followup'){
     result=task(c,b.action,b.details)
+    if(c.summary)c.summary+=' A follow-up is pending owner review.'
   }else{
     check(['get_schedule','check_availability','get_plans','get_progress','get_contact_context'].includes(name),404)
     result=lookup(store.list('fact'),c,name,b)

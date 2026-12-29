@@ -62,11 +62,12 @@ export function library(db){
     if(path==='/library')return {contacts:list('contact'),facts:list('fact'),levels,categories,phrases}
     if(path==='/import'){
       requireValid(Array.isArray(b.facts) && b.facts.length<=500)
+      requireValid(b.facts.every(x=>x && typeof x==='object'))
       const rows=b.facts.map(x=>[fact(x,true),x.id])
       db.exec('BEGIN')
       try{
         for(const [row,id] of rows){
-          if(id)requireValid(/^[a-f0-9-]{36}$/.test(id))
+          if(id!==undefined)requireValid(typeof id==='string' && /^[a-f0-9-]{36}$/.test(id))
           save('fact',row,id)
         }
         db.exec('COMMIT')
@@ -96,6 +97,7 @@ export function lookup(rows,c,name,b){
     c.approvedFacts?.includes(r.revision) && Date.now()-Date.parse(r.updated)<30*86400000 &&
     (!r.expiry || Date.parse(r.expiry)>Date.now()))
   if(schedule){
+    if(!b.start||!b.end)return confirmation
     const start=date(b.start),end=date(b.end)
     requireValid(start<end && Date.parse(end)-Date.parse(start)<=86400000)
     const hits=allowed.filter(r=>r.category==='schedule' && r.start<end && r.end>start)
@@ -103,6 +105,7 @@ export function lookup(rows,c,name,b){
     if(!close || name==='check_availability')return {availability:'busy'}
     return {availability:'busy',start:hits[0].start,end:hits[0].end}
   }
+  if(!(name==='get_progress'?b.project:b.topic))return confirmation
   const query=field(name==='get_progress'?b.project:b.topic).toLowerCase()
   const match=allowed.find(r=>r.category===(name==='get_progress'?'progress':'plans') && r.title.toLowerCase()===query)
   return match?{status:match.phrase}:confirmation

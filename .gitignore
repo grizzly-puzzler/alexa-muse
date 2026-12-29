@@ -6,3 +6,7 @@ data/
 *.log
 *.pem
 *.key
+muse-context*.json
+*.db*
+*.sqlite-*
+coverage/

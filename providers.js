@@ -20,12 +20,15 @@ export class VoiceProvider {
   agent(c){return {opening,prompt,language:c.language,maxDuration:c.duration,tools}}
   session(c){return {bridge_id:c.id}}
   guard(c,person){
-    check(this.env.ENABLE_REAL_CALLS==='true' && c.approved && !c.simulated && c.provider===this.name,403)
-    check(person && !person.disabled && person.consent && person.number && person.revision===c.revision &&
+    check(this.env.ENABLE_REAL_CALLS==='true' && c.approved===true && c.simulated===false && c.provider===this.name,403)
+    check(person && !person.disabled && person.consent===true && person.number && person.id && person.id===c.person && person.revision && person.revision===c.revision &&
       c.expires>Date.now() && c.status==='active',403)
-    check(c.selfTest && person.number===this.env.SELF_TEST_NUMBER,403)
-    check(this.estimate(c.duration)<=c.cap && c.cap<=100 && c.duration<=300,403)
+    check(c.selfTest===true && person.number===this.env.SELF_TEST_NUMBER,403)
+    check(Number.isInteger(c.cap) && this.estimate(c.duration)<=c.cap && c.cap<=100 && c.duration<=300,403)
     this.validate()
+  }
+  toolDefinitions(){
+    return tools.map(tool=>({...tool,description:tool.name==='create_pending_followup'?'Request owner review only. Never confirm.':'Return only the scoped result.'}))
   }
   async start(c,person,transport){
     this.guard(c,person)
@@ -65,6 +68,7 @@ export class MockVoiceProvider extends VoiceProvider{
 export class SarvamVoiceProvider extends VoiceProvider{
   constructor(env){super('sarvam',env);this.keys=['SARVAM_API_KEY','SARVAM_ORG_ID','SARVAM_WORKSPACE_ID','SARVAM_CAMPAIGN_ID','SARVAM_WEBHOOK_SECRET','SARVAM_CENTS_PER_MINUTE']}
   outbound(c,p){
+    this.guard(c,p)
     const e=this.env
     const path=[e.SARVAM_ORG_ID,e.SARVAM_WORKSPACE_ID,e.SARVAM_CAMPAIGN_ID].map(encodeURIComponent)
     return {url:`https://apps.sarvam.ai/api/scheduling/v1/orgs/${path[0]}/workspaces/${path[1]}/campaigns/${path[2]}/cohorts/stream`,
@@ -79,6 +83,7 @@ export class ElevenLabsVoiceProvider extends VoiceProvider{
       conversation:{max_duration_seconds:c.duration}}}
   }
   outbound(c,p){
+    this.guard(c,p)
     const e=this.env
     return {url:'https://api.elevenlabs.io/v1/convai/twilio/outbound-call',method:'POST',
       headers:{'xi-api-key':e.ELEVENLABS_API_KEY,'Content-Type':'application/json'},

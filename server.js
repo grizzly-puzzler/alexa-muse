@@ -77,7 +77,7 @@ function sign(data) {
   return createHmac('sha256',key).update(data).digest('base64url')
 }
 function token(c) {
-  const data = Buffer.from(JSON.stringify([c.id,c.contact,c.person,c.revision,c.level,c.permissions,c.expires])).toString('base64url')
+  const data = Buffer.from(JSON.stringify([c.id,c.person,c.revision,c.level,c.permissions,c.expires,sign(c.contact)])).toString('base64url')
   return data+'.'+sign(data)
 }
 function authorize(c,auth) {
@@ -207,7 +207,7 @@ async function route(path,b,req) {
       check(c.usage.length<60,429)
       c.usage.push(Date.now())
     }catch(e){
-      if(!c.deniedAt || Date.now()-c.deniedAt>1000){c.deniedAt=Date.now();log(c,'Tool denied',{path})}
+      log(c,'Tool denied',{path:path.slice(0,80)})
       throw e
     }
     log(c,'Tool requested',{path})
@@ -221,7 +221,7 @@ async function route(path,b,req) {
         if(!c.simulated)providers[c.provider].guard({...c,approved:true,status:'active',expires:Date.now()+10000},person)
       }
       c.approved=true
-      c.permissions=['muse']
+      c.permissions=c.person?['muse','approved-context','pending-followup']:['muse']
       if(!c.person && b.shareTime===true) c.permissions.push('meeting.time')
       c.review=!c.simulated || b.review!==false
       c.expires=Date.now()+Math.min(ttl,c.duration||ttl)*1000
@@ -283,7 +283,7 @@ createServer(async(req,res)=>{
       res.setHeader('Content-Type',({'html':'text/html','js':'text/javascript','css':'text/css'})[asset.split('.')[1]]+'; charset=utf-8')
       return res.end(readFileSync(new URL('./'+asset,import.meta.url)))
     }
-    check(req.method==='POST' && req.headers['content-type']==='application/json')
+    check(req.method==='POST' && req.headers['content-type']?.split(';')[0]==='application/json')
     let raw=''
     req.setEncoding('utf8')
     for await(const chunk of req){raw+=chunk;check(raw.length<=(req.url==='/import'||req.url.startsWith('/webhooks/')?2000000:16384),413)}

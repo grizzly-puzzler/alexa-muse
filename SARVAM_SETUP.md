@@ -34,15 +34,28 @@ Use this greeting and adapt the instructions below. Replace the three @ referenc
 
 **Update the existing Muse Test script and commit a new version before using custom goals.** Update SARVAM_AGENT_VERSION and restart the local server. The app sends the three variables. It cannot change or verify your hosted script.
 
+### Output variables
+
+In **Variables → Output variables**, add these three strings with the extraction descriptions below. Use the [output variable settings](https://docs.sarvam.ai/voice-agents/build/variables-personalization). Sarvam extracts them at the end of the conversation. Add the following end-of-call instruction to the committed script as well.
+
+> Before ending, capture what was actually said for the following outputs. Never claim that Devansh agreed to anything. A request is not an agreement. Do not include phone numbers, secrets or unnecessary personal details.
+
+- **outcome_summary** — One short factual sentence describing what was learned or decided. Leave empty when unsupported.
+- **follow_up_needed** — Return “no” or “yes” plus the specific next action Devansh needs to take.
+- **commitment_requested** — Record what the contact asked Devansh to confirm. Return “none” when there was no request. Never invent consent.
+
 For example, try “Call Demo Caller about dinner tomorrow” in Simulation with a fictional contact. Enter “Dinner is planned for 7 pm.” under Approved context for this call. Compare the text in preview and approval. A real review also shows both fields before any paid submission. Keep the self-test destination restriction for real testing.
 
 The request also overrides the opening with the disclosure in English. Check language behavior in Sarvam before using Hindi. There is no live callback into local Muse or local tools. Do not configure an agent to promise a follow-up was created.
 
-In [Conversation settings → Max call length](https://docs.sarvam.ai/voice-agents/build/conversation-settings), set **2 minutes** for the default 120-second test. The [create API](https://docs.sarvam.ai/api-reference/instant-outbound/create.md) has no per-attempt hangup limit. The app validates the requested duration locally. Only the agent enforces hangup. For shorter briefs lower the agent limit first. Open the version menu → **Commit agent**. Use the resulting integer in SARVAM_AGENT_VERSION. Check it again after every change. See [version controls](https://docs.sarvam.ai/voice-agents/build/navigating-workspace).
+In [Conversation settings → Max call length](https://docs.sarvam.ai/voice-agents/build/conversation-settings), set **1 minute** for the default 60-second test. The [create API](https://docs.sarvam.ai/api-reference/instant-outbound/create.md) has no per-attempt hangup limit. The app validates the requested duration locally. Only the agent enforces hangup. For shorter briefs lower the agent limit first. Open the version menu → **Commit agent**. Use the resulting integer in SARVAM_AGENT_VERSION. Check it again after every change. See [version controls](https://docs.sarvam.ai/voice-agents/build/navigating-workspace).
 
-## 4. Optional outcomes relay
+## 4. Analytics and optional outcomes relay
 
-Leave SARVAM_WEBHOOK_PUBLIC_URL and SARVAM_WEBHOOK_SECRET empty for the first test. The app will show awaiting outcome. Verify the call has ended in Sarvam, check the transcript there and mark the outcome manually.
+Verify your workspace key has read access to [Analytics](https://docs.sarvam.ai/api-reference/analytics/overview) for the committed app. The local server reads [attempts](https://docs.sarvam.ai/api-reference/analytics/attempts) filtered by attempt ID and [transcripts](https://docs.sarvam.ai/api-reference/analytics/transcripts) for connected interactions. There is no need to register a public callback for these reads. Keep the local app running. Allow up to three minutes, since attempts may be cached. Refresh performs another read only. If the submission itself timed out without a receipt, verify in Monitor before marking the result manually in Advanced.
+
+
+Leave SARVAM_WEBHOOK_PUBLIC_URL and SARVAM_WEBHOOK_SECRET empty for the first test. Use the manual fallback only after checking that the attempt ended in Sarvam.
 
 Later, generate an independent secret locally with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Use 32–128 URL-safe characters. Set SARVAM_WEBHOOK_SECRET privately. Supply the **full** public HTTPS callback URL as SARVAM_WEBHOOK_PUBLIC_URL, including its route. The app sends the configured URL verbatim. A trusted hosted relay or restricted tunnel must forward only POST requests for that endpoint to loopback /webhooks/sarvam/:secret, substituting the secret and using the local Host header. A relay may inject the secret on its private side. Authenticate public ingress and strip untrusted Origin headers at the trusted relay. Never forward other routes, expose the dashboard, log the secret path or reuse the workspace key.
 
@@ -50,10 +63,10 @@ No relay is installed. The [final payload](https://docs.sarvam.ai/api-reference/
 
 ## 5. Place your first app-triggered call only when ready
 
-1. Put **your own** E.164 number in SELF_TEST_PHONE_NUMBER. Keep SELF_TEST_ONLY=true. Set MAX_CALL_DURATION_SECONDS=120, MAX_REAL_CALLS_PER_DAY=1 for the first test (default 3) and ESTIMATED_COST_PER_MINUTE_INR to your applicable rate. The example 4.60 is an assumption. At that rate two started minutes estimate ₹9.20 before any extra charges. Local estimates cannot guarantee a billing ceiling.
-2. Run `npm start`. Open data/open.html in a browser. In Contacts add a display name such as Self Test with your own exact number and record actual consent. Use only a display name in the name field. Prefer public visibility. Keep notes private. Check configuration status in Dashboard.
-3. Only once ready to authorize paid traffic, change REAL_CALLING_ENABLED=true locally and restart the app. Open the regenerated owner link. Confirm **Self-test only** and verify the settings before continuing.
-4. On Dashboard use Talk or type “Call Self Test about a test call”. Choose Offline brief, Sarvam and 120 seconds. Preview, create and approve offline. These steps do not dial. The historical US-cent estimate is for the local blueprint; the final INR estimate applies to Instant Outbound.
-5. Select **Review real call**. Check the masked destination, provider, self-test indicator, topic, shared phrase, language, duration and estimated cost. Check the disclosure and agent limit acknowledgement. Only **Place real call** sends the paid request. The review expires after 60 seconds. Cancelling leaves the approved brief undialled.
-6. An attempt ID means submission was accepted. It does not establish connection. The app never retries. Check Sarvam directly if the outcome is unknown. Do not create another brief as a retry. Mark an outcome only after verifying the attempt ended. The app blocks other calls until then. A verified final callback can supersede a manual outcome.
+1. Put **your own** E.164 number in SELF_TEST_PHONE_NUMBER. Keep SELF_TEST_ONLY=true. Set MAX_CALL_DURATION_SECONDS=60, MAX_REAL_CALLS_PER_DAY=1 for the first test (default 3) and ESTIMATED_COST_PER_MINUTE_INR to your applicable rate. The example 4.60 is an assumption. At that rate one started minute estimates ₹4.60 before any extra charges. Local estimates cannot guarantee a billing ceiling.
+2. Run `npm start`. Open data/open.html in a browser. In Advanced → Contacts add a display name such as Self Test with your own exact number and record actual consent. Use only a display name in the name field. Prefer public visibility. Keep notes private. Check configuration status in Dashboard.
+3. Only once ready to authorize paid traffic, change REAL_CALLING_ENABLED=true locally and restart the app. Open the regenerated owner link. Confirm **Self-test on** and verify the settings before continuing.
+4. Confirm the agent limit is **1 minute**, all three output variables and script changes are committed, and SARVAM_AGENT_VERSION matches. On Home use Talk or type “Call Self Test about a test call”. Preview the exact name, masked number, language, goal, context, estimate and 60-second cap. Editing requires a new preview. Your own matching, consented number is eligible in self-test mode.
+5. Only when you intend a paid call, press **Call now** once. An accepted request is not proof of connection. Wait for Analytics or your optional webhook. Do not redial to refresh the result. The detailed offline approvals, manual outcome and simulator are under Advanced.
+6. For other recipients, enable **Trusted for one-confirmation calls** individually in Advanced → Contacts, with consent recorded. Only switch SELF_TEST_ONLY to false deliberately when ready. Self-test mode always enforces the exact destination, even for trusted contacts. Untrusted recipients require the detailed flow.
 7. Return REAL_CALLING_ENABLED to false and restart after testing. Under **Deploy → Phone Numbers** check **Renews At**. If you do not want another rental charge, stop dependencies on the rented number, select **Release** and confirm before renewal. See [rental terms](https://docs.sarvam.ai/voice-agents/deploy/telephony/rent-from-sarvam) and [number management](https://docs.sarvam.ai/voice-agents/deploy/telephony/manage-numbers).

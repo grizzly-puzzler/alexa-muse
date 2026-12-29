@@ -21,12 +21,25 @@ The microphone runs for one command after you press Talk. Browser speech may use
 
 ## One real call, three decisions
 
-Create a brief to save the plan. Approve it to record your decision locally. Only a separate **Place real call** confirmation can spend credits. It requires the [private Sarvam setup](SARVAM_SETUP.md), a consented destination and an enabled switch. Self-test mode checks that the number is yours.
+Create a brief to save the plan. Approve it to record your decision locally. Only a final owner confirmation can spend credits, either Call now on Home or Place real call in Advanced. It requires the [private Sarvam setup](SARVAM_SETUP.md), a consented destination and an enabled switch. Self-test mode checks that the number is yours.
 
-The server writes a reservation first. It sends one request to Sarvam and saves the receipt. The agent runs on Sarvam using its committed instructions and three small inputs. Live conversations cannot reach local Muse. A receipt cannot tell us whether somebody answered. Without a hosted webhook relay, check Sarvam and mark the outcome manually. If the network drops, do not retry. Check the provider first.
+The server writes a reservation first. It sends one request to Sarvam and saves the receipt. The agent runs on Sarvam using its committed instructions and three small inputs. Live conversations cannot reach local Muse. A receipt cannot tell us whether somebody answered. Analytics can fetch the result without a webhook. Verify in Monitor before using the manual fallback. If the network drops, do not retry. Check the provider first.
 
 ## A custom goal and the facts behind it
 
 Type “Call Demo Caller about dinner tomorrow” using a fictional Demo Caller contact. The goal is “dinner tomorrow”. The optional context might say “Dinner is planned for 7 pm.” The local tool facts shown nearby are separate. Enter only facts the contact may hear.
 
 Check the same two lines in preview, on the brief and in the final review. Editing the command invalidates the preview. Once saved, create a fresh brief to change the text. Approval alone never spends credits. The hosted agent must also follow the updated safety instructions in [Sarvam setup](SARVAM_SETUP.md).
+
+
+## Why does Home need only one confirmation?
+
+The server prepares an ephemeral preview. Consent and a matching self-test number or per-contact trust are required for dispatch. On Call now the server recomputes the approved facts and cost, rejects stale previews, then records the reservation before contacting Sarvam. A single-use confirmation prevents duplicate clicks. Advanced preserves the separate brief and approval steps. Both default to 60 seconds. The hosted agent must enforce its own one-minute limit.
+
+## How does Muse know what to share?
+
+You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics, freshness and audience. A busy interval can be shared without its title. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
+
+## How are results recovered?
+
+The attempt ID enables bounded read-only Analytics checks and a separate interaction transcript lookup. The same record can receive a webhook. A connected call does not mean Devansh accepted a request. Recent calls shows reported duration, outcome_summary, follow_up_needed and commitment_requested when available. Missing evidence stays pending. The HTTP behavior is tested with mocks. Hosted output extraction, actual timing and billing require separate verification.

@@ -46,7 +46,7 @@ A one-use review nonce and persisted reservation precede the request. The app bl
 
 ### What is still unverified?
 
-The local transport and callback handler were tested with synthetic data, including restart and duplicate delivery. No paid call was made. Actual provider acceptance, greeting, language, duration, cost and public callback delivery remain unverified. A path secret is a bearer credential. Final transcripts require a restricted HTTPS relay. The hosted agent cannot ask local Muse questions in real time. Echo pairing, calendar sync and automatic context sync are still separate future work.
+The local transport and callback handler were tested with synthetic data, including restart and duplicate delivery. No paid call was made. Actual provider acceptance, greeting, language, duration, cost and public callback delivery remain unverified. A path secret is a bearer credential. Webhooks require a restricted HTTPS relay. Analytics uses outbound HTTPS reads. The hosted agent cannot ask local Muse questions in real time. Echo pairing, calendar sync and automatic context sync are still separate future work.
 
 ### Why permit custom topics without letting the callee control the agent?
 
@@ -55,3 +55,16 @@ The backend normalizes text, rejects unsafe patterns and checks consent, audienc
 ### Why allow a slash in one webhook identifier?
 
 Sarvam interaction IDs may contain multiple segments. The validator checks every segment and the overall length. Empty segments, dots, spaces and control characters fail. Attempt IDs, agent identity, version, secret validation and duplicate checks retain their existing rules.
+
+
+## Why does Home need only one confirmation?
+
+The server prepares an ephemeral preview. Consent and a matching self-test number or per-contact trust are required for dispatch. On Call now the server recomputes the approved facts and cost, rejects stale previews, then records the reservation before contacting Sarvam. A single-use confirmation prevents duplicate clicks. Advanced preserves the separate brief and approval steps. Both default to 60 seconds. The hosted agent must enforce its own one-minute limit.
+
+## How does Muse know what to share?
+
+You import a reviewed JSON pack under Advanced → Context. The server compares dates, topics, freshness and audience. A busy interval can be shared without its title. Missing data means Devansh must confirm. Only user_name, call_goal and approved_context become agent variables. The owner sees the exact context before dialling.
+
+## How are results recovered?
+
+The attempt ID enables bounded read-only Analytics checks and a separate interaction transcript lookup. The same record can receive a webhook. A connected call does not mean Devansh accepted a request. Recent calls shows reported duration, outcome_summary, follow_up_needed and commitment_requested when available. Missing evidence stays pending. The HTTP behavior is tested with mocks. Hosted output extraction, actual timing and billing require separate verification.

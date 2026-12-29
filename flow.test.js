@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {ask_muse} from './muse.js'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
 
 test('deadline holds even if the adapter ignores cancellation',async()=>{
   assert.deepEqual(await ask_muse('test',{},[],0.03,{answer:()=>new Promise(()=>{})}),{reason:'timeout'})
@@ -57,4 +59,33 @@ test('local call pipeline',async t=>{
   }
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,call.expires-Date.now()+20)))
   await post('tool/result',{id},token,403)
+  await t.test('simulator and dashboard actions share the same review queue',async()=>{
+    const fields={view:{},notice:{},contact:{value:'Test'},intent:{value:'Confirm'},
+      meeting:{value:'Monday'},slow:{},share:{checked:true},review:{checked:true},
+      question:{value:'Can we move it earlier?'}}
+    const sessionStorage={owner}
+    let click
+    const document={getElementById:id=>fields[id],querySelector:()=>({}),querySelectorAll:()=>[],
+      activeElement:{},addEventListener:(_,fn)=>{click=fn}}
+    const load=pathname=>runInNewContext('(async()=>{'+readFileSync('app.js','utf8')+'})()',
+      {location:{pathname},document,sessionStorage,setInterval:()=>{},fetch:(path,init)=>fetch(new URL(path,url),init)})
+    async function act(action,match){
+      assert.ok(fields.view.innerHTML.includes('data-action="'+action+'"'))
+      await click({target:{dataset:{action,id:sessionStorage.selected}}})
+      assert.equal(fields.notice.textContent,'')
+      assert.match(fields.view.innerHTML,match)
+    }
+    await load('/simulator')
+    await act('intent',/Call brief/)
+    await act('approve',/Backend tool/)
+    await act('lookup',/Monday/)
+    await act('ask',/proposed answer/)
+    await load('/')
+    assert.match(fields.view.innerHTML,/Pending questions · 1/)
+    fields['draft'+sessionStorage.selected]={value:'Edited reply'}
+    await act('approveAnswer',/Pending questions · 0/)
+    await load('/simulator')
+    assert.match(fields.view.innerHTML,/Edited reply/)
+    assert.match(fields.view.innerHTML,/Call summary/)
+  })
 })

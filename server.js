@@ -81,6 +81,8 @@ function token(c) {
   return data+'.'+sign(data)
 }
 function authorize(c,auth) {
+  // The only installed session transport is the local simulator.
+  check(c.simulated===true && c.remoteId==='mock-'+c.id,403)
   const expected = Buffer.from('Bearer '+token(c))
   const given = Buffer.from(auth || '')
   check(c.expires>Date.now() && given.length===expected.length && timingSafeEqual(given,expected),403)
@@ -152,7 +154,7 @@ async function route(path,b,req) {
     const name=path.slice(10)
     check(['sarvam','elevenlabs'].includes(name),404)
     const event=providers[name].verify(b,req.headers)
-    const c=[...runs.values()].find(r=>!r.simulated && r.approved && r.provider===name &&
+    const c=[...runs.values()].find(r=>!r.simulated && r.approved && r.remoteId && r.provider===name &&
       (name==='sarvam'?event.bridgeId===r.id:r.remoteId && event.remoteId===r.remoteId))
     check(c,404)
     const digest=sign(b)
@@ -177,10 +179,17 @@ async function route(path,b,req) {
   }
   if(path==='/library')return {...store.manage(path,b),warnings,days}
   if(['/contact','/fact','/import'].includes(path))return store.manage(path,b)
-  if(path==='/intents/call'){
+  if(path==='/intents/call' || path==='/intents/preview'){
     const c=brief(b,store)
+    const preview=sign(JSON.stringify({...c,id:null}))
+    if(path==='/intents/preview'){
+      const {contact,goal,provider,duration,estimate,cap,consent,level,relevant,simulated}=c
+      return {contact,goal,provider,duration,estimate,cap,consent,level,relevant,simulated,preview}
+    }
+    if(b.preview!==undefined)check(b.preview===preview,409)
+    c.confirmation='Brief prepared for '+c.contact+' about '+c.goal+'. Please review and approve it.'
     runs.set(c.id,c)
-    log(c,'Echo brief prepared',{provider:c.provider,goal:c.goal})
+    log(c,'Call brief prepared',{provider:c.provider,goal:c.goal})
     return c
   }
   if(path==='/state') return [...runs.values()].reverse().map(c=>{
@@ -216,17 +225,23 @@ async function route(path,b,req) {
     case '/approve':
       check(c.status==='brief' && (c.simulated || c.person),409)
       if(c.person){
-        const person=current(c,store)
+        current(c,store)
         check(providers[c.provider].estimate(c.duration)<=c.cap && c.cap<=100,403)
-        if(!c.simulated)providers[c.provider].guard({...c,approved:true,status:'active',expires:Date.now()+10000},person)
       }
       c.approved=true
+      if(!c.simulated){
+        c.status='approved_offline'
+        c.message='Approved, but not dialled. Real calling transport is not connected.'
+        log(c,'Offline approval',{provider:c.provider})
+        return {status:c.status,message:c.message}
+      }
       c.permissions=c.person?['muse','approved-context','pending-followup']:['muse']
       if(!c.person && b.shareTime===true) c.permissions.push('meeting.time')
       c.review=!c.simulated || b.review!==false
       c.expires=Date.now()+Math.min(ttl,c.duration||ttl)*1000
+      c.status='dialling'
+      c.remoteId=(await providers.mock.start(c)).remoteId
       c.status='active'
-      if(c.simulated)c.remoteId=(await providers.mock.start(c)).remoteId
       c.transcript.push(['Sarvam',opening])
       log(c,'Call approved',{permissions:c.permissions,review:c.review,expires:c.expires})
       return {token:token(c)}

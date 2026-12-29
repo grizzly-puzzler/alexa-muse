@@ -106,10 +106,14 @@ document.addEventListener('click',async e=>{
         sessionStorage.selected=selected=c.id
         break
       }
-      case 'begin':
-        sessionStorage[id]=(await api('approve',{id})).token
-        sessionStorage.selected=selected=id
+      case 'begin': {
+        const approval=await api('approve',{id})
+        if(approval.token){
+          sessionStorage[id]=approval.token
+          sessionStorage.selected=selected=id
+        }else $('notice').textContent=approval.message
         break
+      }
       case 'conversation':{
         const topic=calls.find(c=>c.id===id).goal
         const now=Date.now()
@@ -220,7 +224,9 @@ function briefView(c){
     <h2>${esc(c.contact)} · ${esc(c.goal)}</h2><p>${esc(c.level)} · ${esc(c.language)} · ${c.duration}s · ${c.estimate}¢ estimate / ${c.cap}¢ cap</p>
     <h3>Must say</h3><p>${esc(c.mustSay.join(' '))}</p><h3>Must avoid</h3><p>${esc(c.mustNotSay.join(' · '))}</p>
     <h3>Approved context</h3>${c.relevant.map(x=>`<p>${esc(Object.values(x).join(' · '))}</p>`).join('')||'Needs confirmation'}
-    ${c.status==='brief'?btn('begin','Approve brief',c.id):''}</section>`
+    <p>${c.consent?'AI call consent recorded':'No AI call consent'}</p>
+    ${c.status==='approved_offline'?'<strong>Approved offline</strong><p>'+esc(c.message)+'</p>':''}
+    ${c.status==='brief'?(c.simulated||c.consent||c.selfTest?btn('begin',c.simulated?'Approve brief':'Approve offline',c.id):'<p>Consent required. Use the simulator for a rehearsal.</p>'):''}</section>`
 }
 function tasks(all){
   return all.flatMap(c=>(c.tasks||[]).filter(t=>t.status==='pending').map(t=>`<article><b>${esc(c.contact)} · ${esc(t.action)}</b>

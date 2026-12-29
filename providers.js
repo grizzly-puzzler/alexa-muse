@@ -7,6 +7,20 @@ const inputs={get_schedule:['start','end'],check_availability:['start','end'],ge
 export const tools=Object.entries(inputs).map(([name,required])=>({name,path:'/tool/'+name,method:'POST',
   parameters:{type:'object',additionalProperties:false,required,properties:Object.fromEntries(required.map(key=>[key,{type:'string'}]))}}))
 const prompt='Disclose AI identity. Use only approved tool outputs. Never confirm commitments. Request owner review for every proposed action.'
+// Positive list: arbitrary owner text stays on the local brief. Never serialize the call.
+const approvedLines=new Set([
+  'Ask about the project update','Ask about availability','Ask for a convenient time',
+  'Keep it brief','No private information','No promises, bookings, payments or deadline confirmations',
+  'Do not discuss pricing','Do not share personal details'
+])
+function instructions(c){
+  const safe=lines=>Array.isArray(lines)?lines.filter(s=>approvedLines.has(s)):[]
+  return {mustSay:[opening,...safe(c.mustSay)],mustNotSay:safe(c.mustNotSay)}
+}
+function agentPrompt(c){
+  const {mustSay,mustNotSay}=instructions(c)
+  return [opening,prompt,'Must say: '+mustSay.slice(1).join('. '),'Must avoid: '+mustNotSay.join('. ')].join('\n')
+}
 export class VoiceProvider {
   constructor(name,env=process.env){this.name=name;this.env=env}
   estimate(seconds){
@@ -17,12 +31,15 @@ export class VoiceProvider {
   validate(){
     for(const key of this.keys)check(this.env[key]?.trim(),503)
   }
-  agent(c){return {opening,prompt,language:c.language,maxDuration:c.duration,tools}}
-  session(c){return {bridge_id:c.id}}
+  agent(c){return {opening,prompt:agentPrompt(c),language:c.language,maxDuration:c.duration,tools,...instructions(c)}}
+  session(c){
+    const {mustSay,mustNotSay}=instructions(c)
+    return {bridge_id:c.id,mustSay:mustSay.join('. '),mustNotSay:mustNotSay.join('. ')}
+  }
   guard(c,person){
     check(this.env.ENABLE_REAL_CALLS==='true' && c.approved===true && c.simulated===false && c.provider===this.name,403)
     check(person && !person.disabled && person.consent===true && person.number && person.id && person.id===c.person && person.revision && person.revision===c.revision &&
-      c.expires>Date.now() && c.status==='active',403)
+      c.expires>Date.now() && ['dialling','active'].includes(c.status),403)
     check(c.selfTest===true && person.number===this.env.SELF_TEST_NUMBER,403)
     check(Number.isInteger(c.cap) && this.estimate(c.duration)<=c.cap && c.cap<=100 && c.duration<=300,403)
     this.validate()
@@ -61,7 +78,7 @@ export class VoiceProvider {
 export class MockVoiceProvider extends VoiceProvider{
   constructor(){super('mock')}
   async start(c){
-    check(c.approved && c.simulated && c.status==='active' && c.expires>Date.now(),403)
+    check(c.approved && c.simulated && c.status==='dialling' && c.expires>Date.now(),403)
     return {remoteId:'mock-'+c.id,opening}
   }
 }
@@ -79,7 +96,7 @@ export class SarvamVoiceProvider extends VoiceProvider{
 export class ElevenLabsVoiceProvider extends VoiceProvider{
   constructor(env){super('elevenlabs',env);this.keys=['ELEVENLABS_API_KEY','ELEVENLABS_AGENT_ID','ELEVENLABS_PHONE_ID','ELEVENLABS_WEBHOOK_SECRET','ELEVENLABS_CENTS_PER_MINUTE']}
   agent(c){
-    return {name:'Muse',conversation_config:{agent:{first_message:opening,language:c.language,prompt:{prompt}},
+    return {name:'Muse',conversation_config:{agent:{first_message:opening,language:c.language,prompt:{prompt:agentPrompt(c)}},
       conversation:{max_duration_seconds:c.duration}}}
   }
   outbound(c,p){

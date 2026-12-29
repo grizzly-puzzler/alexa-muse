@@ -14,7 +14,7 @@ export function brief(b,store){
   const topic=field(b.topic)
   const c={id:randomUUID(),contact:person.name,person:person.id,revision:person.revision,level:person.level,
     simulated:b.simulated===true,selfTest:b.selfTest===true,language:field(b.language||person.language,30),
-    goal:topic,provider,duration,cap,estimate,slow:b.slow===true,status:'brief',transcript:[],tasks:[],
+    goal:topic,provider,duration,cap,estimate,consent:person.consent,slow:b.slow===true,status:'brief',transcript:[],tasks:[],
     mustSay:[opening,...(b.instructions?[field(b.instructions)]:[])],
     mustNotSay:['No private information','No promises, bookings, payments or deadline confirmations'],
     approvedFacts:[],relevant:[]}

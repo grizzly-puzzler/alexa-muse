@@ -26,6 +26,7 @@ function card(c){
     ${c.commitment?'<p><b>Requested, awaiting approval</b> · '+esc(c.commitment)+'</p>':''}
     <details id="transcript-${esc(c.id)}"><summary>Transcript</summary>
     ${c.transcript.map(([role,text])=>`<div class="bubble ${role==='Agent'?'me':''}"><b>${esc(role)}</b>${esc(text)}</div>`).join('')||'<p>No transcript available yet.</p>'}</details>
+    <details id="analytics-${esc(c.id)}"><summary>Analytics</summary><p>${esc(c.diagnostic)}</p></details>
     ${c.refresh?`<button data-refresh="${esc(c.id)}">Refresh</button>`:''}
   </section>`
 }

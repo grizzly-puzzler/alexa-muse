@@ -66,6 +66,8 @@ function sarvamPanel(all){
   const open=attempts.some(c=>c.status!=='complete')
   return `<section class="line"><div class="row"><h2>Sarvam · Real calling</h2><b>${mode}</b></div>
     <p>${s.ready?'Configuration present':'Missing or invalid settings'} · ${used} / ${s.limit} attempts in 24h · ${s.duration}s maximum</p>
+    <p>Context pack · ${packStatus()}</p>
+    <p>Latest call · ${esc(attempts.sort((a,b)=>b.real.started-a.real.started)[0]?.real.diagnostic||'No real calls yet')}</p>
     ${open?'<p>Another real call is blocked pending the previous outcome.</p>':''}
     <details id="config"><summary>Configuration and example goals</summary>
     ${Object.entries(s.checks).map(([k,v])=>`<div class="row"><code>${esc(k)}</code><b>${v?'Configured':'Missing or invalid'}</b></div>`).join('')}
@@ -77,6 +79,8 @@ function sarvamPanel(all){
     ${attempts.map(c=>`<section><div class="tag">Sarvam · ${esc((c.real.status||c.status).replaceAll('_',' '))}</div>
     <h3>${esc(c.real.destination)} · ${esc(c.real.goal)}</h3>
     <p>Started ${new Date(c.real.started).toLocaleString()} · Attempt ${esc(c.real.attempt_id||'unverified')}</p>
+    <p>${esc(c.real.diagnostic)}</p>
+    ${c.real.attempt_id?btn('refreshReal','Refresh Analytics',c.id):''}
     ${c.status==='outcome_unknown'?'<p>Outcome unknown. Do not retry. Check Sarvam first.</p>':''}
     ${!c.real.hook?'<p>Analytics checks for results without a webhook. Verify in Sarvam before manually marking an outcome.</p>':''}
     ${c.real.duration!=null?'<p>Duration '+c.real.duration+' seconds</p>':''}
@@ -158,6 +162,7 @@ document.addEventListener('click',async e=>{
         }
         break
       }
+      case 'refreshReal':await api('real/refresh',{id});break
       case 'markReal':{
         const status=$('outcome'+id).value
         if(confirm('Have you verified in Sarvam that the attempt has ended? Mark '+status+' and release the call lock?'))
@@ -248,7 +253,7 @@ function manager(){
       <div>${btn('edit','Edit',x.id)} ${btn('remove','Delete',x.id,'alt')}</div></article>`).join('')}</section>
     ${people?'':`<section><h2>Muse context pack</h2><p>${packStatus()}</p>
     <p>Any consented contact can receive suggestions. Check the exact preview before calling.</p>
-    ${lib.pack.map(x=>`<article><b>${esc(x.title)}</b> · ${esc(x.type)} · ${freshness(x)}${x.hidden?' · Private':''}
+    ${(lib.pack||[]).map(x=>`<article><b>${esc(x.title)}</b> · ${esc(x.type)} · ${freshness(x)}${x.hidden?' · Private':''}
       ${x.start?'<p>'+localTime(x.start)+' – '+localTime(x.end)+'</p>':''}
       <p>Updated ${localTime(x.updated_at)} · Expires ${localTime(x.expires_at)}</p></article>`).join('')}<p>Private export. Import replaces the previous pack.</p>${btn('packOut','Export pack')}<input type="file" id="packFile" accept=".json">${btn('packIn','Import pack')}</section><section><h2>Context JSON</h2><p>Includes private fields. Import updates matching IDs.</p>${btn('export','Export JSON')}<input type="file" id="file" accept=".json">${btn('import','Import JSON')}</section>`}
     <section><h2>Retention</h2><p>Older calls, follow-ups, transcripts and audit records are permanently removed.</p>${input('days','Keep days · 1 to 365',lib.days)}${btn('retention','Apply retention')}</section></div>

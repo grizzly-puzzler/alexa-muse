@@ -1,5 +1,5 @@
 import {validatePack} from './pack.js'
-import {recent} from './analytics.js'
+import {recent,diagnostic} from './analytics.js'
 import {verifyCallText} from './call-text.js'
 import {library} from './context.js'
 import {providers,opening} from './providers.js'
@@ -81,7 +81,9 @@ function prune(){
     }
   }
 }
-const outbound=instant({runs,store,log,env:process.env.MUSE_TEST_DB?{...process.env,REAL_CALLING_ENABLED:'false'}:process.env})
+const outbound=instant({runs,store,log,
+  persist:c=>db.prepare("UPDATE calls SET doc=json_set(doc,'$.real.analytics',json(?)) WHERE id=?").run(JSON.stringify(c.real.analytics),c.id),
+  env:process.env.MUSE_TEST_DB?{...process.env,REAL_CALLING_ENABLED:'false'}:process.env})
 prune()
 setInterval(prune,3600000).unref()
 function sign(data) {
@@ -233,8 +235,8 @@ async function route(path,b,req) {
     expire(c)
     const view={...c}
     if(c.real){
-      const {agent,version,final_agent_variables,interaction_transcript,failure_reason,...display}=c.real
-      view.real=display
+      const {agent,version,interaction_id,final_agent_variables,interaction_transcript,failure_reason,...display}=c.real
+      view.real={...display,diagnostic:diagnostic(c)}
       view.transcript=c.transcript.map(([role,line])=>[role,line.replace(/\+?\d[\d ().-]{6,}\d/g,'[number hidden]')])
     }
     return {...view,audit:db.prepare('SELECT event FROM audit WHERE id=? ORDER BY rowid').all(c.id).map(r=>JSON.parse(r.event))}

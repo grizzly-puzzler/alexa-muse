@@ -96,7 +96,7 @@ function payload(b){
     interaction_transcript:b.interaction_transcript?.map(({role,en_text})=>({role,en_text}))??null}
 }
 
-export function instant({runs,store,log,env=process.env,transport=fetch,timeout=12000}){
+export function instant({runs,store,log,env=process.env,transport=fetch,timeout=12000,persist}){
   const pending=new Map()
   // Only the latest home preview is redeemable. Never persist a preview as a call.
   let ticket
@@ -218,18 +218,19 @@ export function instant({runs,store,log,env=process.env,transport=fetch,timeout=
   }
   function apply(c,data,source){
     const r=c.real
+    if(r.manual&&r.status!=='unknown'&&r.status!==data.status)return {duplicate:true}
     if(r.received && (r.status!==data.status || (r.interaction_id && data.interaction_id && r.interaction_id!==data.interaction_id)))return {duplicate:true}
     const merged={...r,received:true,status:data.status}
-    for(const key of ['duration','interaction_id','failure_reason'])if(!r.received||merged[key]==null)merged[key]=data[key]
+    for(const key of ['duration','interaction_id','failure_reason'])if(merged[key]==null||(!r.received&&key==='duration'))merged[key]=data[key]
     merged.final_agent_variables={...r.final_agent_variables}
     for(const [key,value] of Object.entries(data.final_agent_variables))if(!merged.final_agent_variables[key])merged.final_agent_variables[key]=value
     if(!r.interaction_transcript?.length)merged.interaction_transcript=data.interaction_transcript
     if(r.received && JSON.stringify(merged)===JSON.stringify(r))return {duplicate:true}
     c.real=merged
-    c.transcript=merged.interaction_transcript.map(t=>[t.role,t.en_text])
+    if(merged.interaction_transcript.length)c.transcript=merged.interaction_transcript.map(t=>[t.role,t.en_text])
     return finish(c,data.status,source)
   }
-  const analytics=poller({env,transport,apply,log})
+  const analytics=poller({env,transport,apply,log,persist})
   for(const c of all())if(c.real && c.status==='dialling'){
     c.status='outcome_unknown'
     log(c,'Interrupted request. Verify in Sarvam.')

@@ -212,7 +212,7 @@ test('loopback HTTP approval, explicit confirmation, persistence and callback ha
   const cwd=mkdtempSync(join(tmpdir(),'muse-fixture-'))
   const env={...process.env,...config(),PORT:'19441',MUSE_TEST_DB:'',MUSE_ADAPTER:'mock',
     SARVAM_WEBHOOK_PUBLIC_URL:'https://relay.example.org/endpoint'}
-  const code=`globalThis.fetch=async()=>Response.json({attempt_id:'${attempt}'});await import('${new URL('./server.js',import.meta.url).href}')`
+  const code=`globalThis.fetch=async(_,o)=>o.method==='GET'?new Response('hidden',{status:429}):Response.json({attempt_id:'${attempt}'});await import('${new URL('./server.js',import.meta.url).href}')`
   let child,owner,url
   async function start(){
     child=spawn(process.execPath,['--input-type=module','-e',code],{cwd,env})
@@ -271,6 +271,11 @@ test('loopback HTTP approval, explicit confirmation, persistence and callback ha
   await stop()
   await start()
   assert.equal((await post('state'))[0].real.attempt_id,attempt)
+  await post('real/refresh',{id})
+  await stop()
+  await start()
+  assert.match((await post('state'))[0].real.diagnostic,/attempts HTTP 429/)
+  assert.match((await post('home')).calls[0].diagnostic,/attempts HTTP 429/)
   const path='webhooks/sarvam/'+secret
   await post('webhooks/sarvam/bad',callback(),401)
   await post(path,{...callback(),attempt_id:randomUUID()},404)
@@ -380,4 +385,109 @@ test('bounded polling backs off, times out and permits manual read-only refresh'
   ready=true
   await poll.refresh(c)
   assert.equal(applied,1)
+})
+
+function historical(response){
+  const queries=[]
+  const {c,service,events}=fixture(async(url,options)=>{
+    queries.push({url:new URL(url),method:options.method})
+    return response(new URL(url))
+  })
+  c.status='awaiting_outcome'
+  c.real={agent:'demo',version:2,started:Date.now()-20*86400000,attempt_id:attempt}
+  service.manual(c,'connected')
+  return {c,service,events,queries}
+}
+const interaction='20261007/fixture'
+const connected={app_version:'2',attempt_id:attempt,connectivity_status:'connected',interaction_id:interaction}
+test('historical manual refresh sees empty transcript, then new messages and output variables',async()=>{
+  let ready=false
+  const {c,service,queries}=historical(u=>{
+    if(u.pathname.endsWith('/attempts'))return Response.json({items:[{...connected,
+      output_agent_variables:{outcome_summary:'Discussed trip.',follow_up_needed:'Yes, check date.'}}]})
+    if(u.pathname.endsWith('/interactions'))return Response.json({items:[]})
+    return Response.json({interaction_id:interaction,messages:ready?[{role:'assistant',content:'Hi'},{role:'user',content:number}]:[]})
+  })
+  await service.refresh(c)
+  assert.match(recent(c).diagnostic,/Attempt found.*ID present.*Transcript empty/)
+  assert.ok(recent(c).refresh)
+  ready=true
+  await service.refresh(c)
+  assert.equal(recent(c).summary,'Discussed trip.')
+  assert.equal(recent(c).followup,'Yes, check date.')
+  assert.equal(recent(c).refresh,false)
+  assert.deepEqual(recent(c).transcript,[['Agent','Hi'],['Contact','[number hidden]']])
+  assert.match(recent(c).diagnostic,/2 messages/)
+  assert.ok(queries.every(x=>x.method==='GET'))
+  const params=queries[0].url.searchParams
+  assert.ok(Date.parse(params.get('start_datetime'))<=c.real.started-86400000)
+  assert.ok(Date.parse(params.get('end_datetime'))>=c.real.started+86400000)
+})
+for(const status of [401,403,422,429,500]){
+  test('Analytics HTTP '+status+' exposes status only',async()=>{
+    const {c,service,events,queries}=historical(()=>new Response('sensitive '+number,{status}))
+    await service.refresh(c)
+    assert.ok(recent(c).diagnostic.includes('attempts HTTP '+status))
+    assert.equal(c.real.status,'connected')
+    assert.equal(queries.length,1)
+    assert.ok(!JSON.stringify([recent(c),c.real,events]).includes(number))
+    assert.ok(!JSON.stringify([recent(c),c.real,events]).includes('sensitive'))
+  })
+}
+test('attempt not found, version mismatch and conflicting results preserve verified status',async()=>{
+  let items=[]
+  const {c,service}=historical(()=>Response.json({items}))
+  await service.refresh(c)
+  assert.match(recent(c).diagnostic,/Attempt not found/)
+  items=[{...connected,app_version:'3'}]
+  await service.refresh(c)
+  assert.match(recent(c).diagnostic,/Version mismatch/)
+  items=[{...connected,connectivity_status:'busy',interaction_id:null}]
+  await service.refresh(c)
+  assert.match(recent(c).diagnostic,/Owner outcome differs/)
+  assert.equal(recent(c).status,'connected')
+})
+for(const hasID of [true,false]){
+  test('interactions fallback matches '+(hasID?'interaction_id':'job_id')+' and reads inline turns',async()=>{
+    const {c,service,queries}=historical(u=>{
+      if(u.pathname.endsWith('/attempts'))return Response.json({items:[{...connected,interaction_id:hasID?interaction:null}]})
+      if(u.pathname.includes('/transcripts/'))return new Response(number,{status:403})
+      const row={interaction_id:interaction,job_id:attempt,original_transcript:[{role:'agent',text:'Hi'},{role:'user',text:number}],
+        final_agent_variables:{outcome_summary:'Found a time.'},output_agent_variables:{commitment_requested:'Confirm the date.'}}
+      return Response.json({items:[{...row,job_id:'other',original_transcript:[{role:'agent',text:'Wrong call'}]},row]})
+    })
+    await service.refresh(c)
+    const params=queries.at(-1).url.searchParams
+    assert.equal(params.get('include_transcript'),'true')
+    assert.deepEqual(JSON.parse(params.get('filter_conditions')),[{field:hasID?'interaction_id':'job_id',operator:'equals',value:hasID?interaction:attempt}])
+    assert.equal(recent(c).summary,'Found a time.')
+    assert.equal(recent(c).commitment,'Confirm the date.')
+    assert.deepEqual(recent(c).transcript,[['Agent','Hi'],['Contact','[number hidden]']])
+    if(hasID)assert.match(recent(c).diagnostic,/transcripts HTTP 403/)
+    assert.ok(!JSON.stringify(c.real).includes(number))
+  })
+}
+test('connected polling continues until both transcript and outcome arrive',async()=>{
+  let now=Date.now(),reads=0
+  const jobs=[]
+  const {c}=historical(()=>assert.fail())
+  c.real.started=now
+  const poll=poller({env:config(),now:()=>now,schedule:(fn,ms)=>jobs.push(()=>{now+=ms;return fn()}),
+    transport:async url=>{
+      if(url.includes('/attempts?')){
+        reads++
+        return Response.json({items:[{...connected,agent_variables:reads===3?{outcome_summary:'Ready.'}:{}}]})
+      }
+      if(url.includes('/transcripts/'))return Response.json({interaction_id:interaction,messages:reads>1?[{role:'user',content:'Hello'}]:[]})
+      return Response.json({items:[]})
+    },
+    apply:(c,data)=>{
+      c.real.final_agent_variables=data.final_agent_variables
+      c.transcript=data.interaction_transcript.map(t=>[t.role,t.en_text])
+    }})
+  poll.start(c)
+  while(jobs.length){await jobs.shift()();assert.ok(reads<=3)}
+  assert.equal(reads,3)
+  assert.equal(c.transcript.length,1)
+  assert.equal(recent(c).summary,'Ready.')
 })

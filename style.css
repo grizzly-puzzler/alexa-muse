@@ -53,3 +53,15 @@ nav{overflow-x:auto}
 .metrics b{display:block;color:white;font-size:28px;font-weight:550;line-height:1.25;letter-spacing:-1px}
 footer.warning{background:#fff3db;color:#754916;padding:12px 18px;border-radius:12px;margin:0 0 22px;border:1px solid #f0d9a8}
 @media(max-width:680px){.metrics{grid-template-columns:1fr 1fr;gap:16px}.metrics div{border:0;padding:0 14px}}
+.talk{background:linear-gradient(110deg,#fff 30%,#f1edff);margin-bottom:34px}
+.talk h2{font-size:25px}
+.talk .hint{font-size:13px}
+.talk .settings{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.settings input,.settings select{height:44px}
+#listen{min-width:140px;font-size:18px;border-radius:30px;box-shadow:0 4px 16px #5637c431;margin:0}
+#listen[aria-pressed=true]{background:#ac3349}
+.talk .quiet{background:white;color:#5030b8;border:1px solid #ddd7f2}
+#feedback:not(:empty),#proposal:not(:empty){white-space:pre-line;margin-top:18px;padding:16px;background:#eeebff;border-radius:14px}
+#proposal button{display:block}
+#choices button{margin-right:10px}
+@media(max-width:720px){.talk .settings{grid-template-columns:1fr 1fr;gap:4px 12px}.talk{padding:18px}}

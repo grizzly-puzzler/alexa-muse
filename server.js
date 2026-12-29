@@ -107,6 +107,11 @@ function expire(c) {
   }
 }
 for(const c of runs.values()) {
+  if(!c.simulated && c.approved && !c.remoteId && ['active','waiting','review'].includes(c.status)){
+    c.status='approved_offline'
+    c.message='Approved, but not dialled. Real calling transport is not connected.'
+    log(c,'Corrected legacy offline status')
+  }
   if (c.status==='waiting') finish(c,null,'restart')
 }
 setInterval(()=>{for(const c of runs.values()) expire(c)},1000).unref()
@@ -286,7 +291,7 @@ async function route(path,b,req) {
   }
 }
 
-const assets=new Map([['/contacts','index.html'],['/context','index.html'],['/', 'index.html'],['/simulator','index.html'],['/app.js','app.js'],['/style.css','style.css']])
+const assets=new Map([['/contacts','index.html'],['/context','index.html'],['/', 'index.html'],['/simulator','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/talk.js','talk.js'],['/input.js','input.js']])
 createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")

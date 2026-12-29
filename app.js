@@ -82,7 +82,7 @@ async function refresh(){
   const html=managing?manager():sim?simulator(all.find(c=>c.id===selected && c.simulated)):dashboard(all)
   if(html===previous)return
   const open=[...document.querySelectorAll('details[open]')].map(d=>d.id)
-  const fields=[...document.querySelectorAll('textarea,input')].map(f=>[f.id,f.value,f.checked])
+  const fields=[...document.querySelectorAll('#view textarea,#view input')].map(f=>[f.id,f.value,f.checked])
   const focus=document.activeElement.id
   $('view').innerHTML=previous=html
   for(const id of open) if($(id)) $(id).open=true
@@ -145,6 +145,10 @@ document.addEventListener('click',async e=>{
   finally{busy=false;e.target.disabled=false;await refresh().catch(show)}
 })
 await refresh().catch(show)
+if(location.pathname==='/' && $('voice') && lib){
+  const {mountTalk}=await import('./talk.js')
+  mountTalk($('voice'),api,refresh)
+}
 setInterval(()=>{if(!managing && !busy && sessionStorage.owner)refresh().catch(show)},1500)
 function options(items,value){
   return items.map(x=>`<option ${x===value?'selected':''}>${esc(x)}</option>`).join('')

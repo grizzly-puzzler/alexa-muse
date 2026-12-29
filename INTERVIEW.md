@@ -10,7 +10,7 @@ The owner approves a specific brief. The server recomputes the expected signed v
 
 ### How do you prevent a model from reading private context?
 
-The model gets narrow operations. The server intersects approved fact revisions, audiences, freshness, topic and private flags. It releases controlled phrases or a busy indication. The contact tool only returns sharing level. Free-form text stays local. Both the owner and the local machine must be trusted.
+The model gets narrow operations. The server intersects approved fact revisions, audiences, freshness, topic and private flags. It releases controlled phrases or a busy indication. The contact tool only returns sharing level. The owner can separately authorize a screened goal and context for one call. Both the owner and the local machine must be trusted.
 
 ### How do you prevent unauthorized commitments?
 
@@ -47,3 +47,11 @@ A one-use review nonce and persisted reservation precede the request. The app bl
 ### What is still unverified?
 
 The local transport and callback handler were tested with synthetic data, including restart and duplicate delivery. No paid call was made. Actual provider acceptance, greeting, language, duration, cost and public callback delivery remain unverified. A path secret is a bearer credential. Final transcripts require a restricted HTTPS relay. The hosted agent cannot ask local Muse questions in real time. Echo pairing, calendar sync and automatic context sync are still separate future work.
+
+### Why permit custom topics without letting the callee control the agent?
+
+The backend normalizes text, rejects unsafe patterns and checks consent, audience rules and fact revisions. The owner approves the exact goal and context. A short-lived, single-use nonce binds the final review to both fields. The server validates them again before submission. Automated screening can miss paraphrases or block benign phrases. The hosted agent needs a committed policy treating the context as facts and refusing conflicting callee instructions.
+
+### Why allow a slash in one webhook identifier?
+
+Sarvam interaction IDs may contain multiple segments. The validator checks every segment and the overall length. Empty segments, dots, spaces and control characters fail. Attempt IDs, agent identity, version, secret validation and duplicate checks retain their existing rules.

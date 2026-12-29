@@ -24,3 +24,9 @@ The microphone runs for one command after you press Talk. Browser speech may use
 Create a brief to save the plan. Approve it to record your decision locally. Only a separate **Place real call** confirmation can spend credits. It requires the [private Sarvam setup](SARVAM_SETUP.md), a consented destination and an enabled switch. Self-test mode checks that the number is yours.
 
 The server writes a reservation first. It sends one request to Sarvam and saves the receipt. The agent runs on Sarvam using its committed instructions and three small inputs. Live conversations cannot reach local Muse. A receipt cannot tell us whether somebody answered. Without a hosted webhook relay, check Sarvam and mark the outcome manually. If the network drops, do not retry. Check the provider first.
+
+## A custom goal and the facts behind it
+
+Type “Call Demo Caller about dinner tomorrow” using a fictional Demo Caller contact. The goal is “dinner tomorrow”. The optional context might say “Dinner is planned for 7 pm.” The local tool facts shown nearby are separate. Enter only facts the contact may hear.
+
+Check the same two lines in preview, on the brief and in the final review. Editing the command invalidates the preview. Once saved, create a fresh brief to change the text. Approval alone never spends credits. The hosted agent must also follow the updated safety instructions in [Sarvam setup](SARVAM_SETUP.md).
